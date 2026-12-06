@@ -5,6 +5,7 @@ import {
   type OnModuleDestroy,
   type OnModuleInit,
 } from '@nestjs/common';
+import { ENGINE_CONFIG, loadConfig } from './config/config';
 import { createDb } from './db/client';
 import { TenantDbFactory } from './db/tenantDb';
 import { TenantRegistryService } from './tenants/tenant-registry.service';
@@ -43,6 +44,7 @@ function describeCause(err: unknown): string {
 @Module({
   controllers: [HealthController],
   providers: [
+    { provide: ENGINE_CONFIG, useFactory: () => loadConfig() },
     {
       provide: TenantRegistryService,
       useFactory: () => new TenantRegistryService(db),
