@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 import type { TenantDbFactory } from '../db/tenantDb';
-import type { ClaimedJob } from './job.types';
+import type { ClaimedJob, JobType } from './job.types';
 
 @Injectable()
 export class JobClaimService {
@@ -11,7 +11,7 @@ export class JobClaimService {
     const db = this.tenantDbFactory.getTenantDb(schemaName);
     const result = await db.execute<{
       id: string;
-      type: 'run' | 'resume';
+      type: JobType;
       graph_id: string;
       user_id: string;
       run_id: string | null;

@@ -3,6 +3,7 @@ import { createDb } from '../client';
 import { tenants } from '../schema/public';
 import { flowJobs } from '../schema/tenant';
 import { TenantDbFactory } from '../tenantDb';
+import { readFlowVersionsMigration } from './migration-sql';
 
 export function testDb() {
   const connectionString =
@@ -38,13 +39,6 @@ export async function clearTenants(db: ReturnType<typeof createDb>['db']) {
 }
 
 /**
- * Creates a tenant schema (if missing) with the minimal flow_jobs/inbox_tasks
- * shape flow-engine needs - a local stand-in for home's real tenant
- * migrations, matching this project's existing "seed its own local test
- * schemas ... does not block on home's migrations landing" philosophy (see
- * docs/superpowers/plans/2026-08-27-flow-engine-core.md).
- */
-/**
  * Creates public.tenants (if missing) with the columns flow-engine reads - a
  * local stand-in for home's migration, which owns that table in real
  * environments. Without it, any test touching the tenant registry fails with
@@ -67,10 +61,17 @@ export async function ensureTenantsTable() {
   }
 }
 
+/**
+ * Creates a tenant schema (if missing) with the tables flow-engine needs: a
+ * minimal local stand-in for home's earlier tenant migrations (see
+ * docs/superpowers/plans/2026-08-27-flow-engine-core.md), then home's real
+ * migration 0015 on top of it. Safe to call repeatedly.
+ */
 export async function ensureTenantSchema(schemaName: string) {
   const { db, pool } = testDb();
   try {
     await createTenantSchemaAndTables(db, schemaName);
+    await applyFlowVersionsMigration(pool, schemaName);
   } finally {
     await pool.end();
   }
@@ -81,6 +82,32 @@ async function createTenantSchemaAndTables(
   schemaName: string,
 ) {
   await db.execute(sql.raw(`CREATE SCHEMA IF NOT EXISTS "${schemaName}"`));
+  await db.execute(
+    sql.raw(`
+    CREATE TABLE IF NOT EXISTS "${schemaName}".users (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid()
+    );
+    CREATE TABLE IF NOT EXISTS "${schemaName}".profiles (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      name text NOT NULL UNIQUE
+    );
+    CREATE TABLE IF NOT EXISTS "${schemaName}".tenant_config (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      key text NOT NULL UNIQUE,
+      value jsonb NOT NULL,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      updated_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE TABLE IF NOT EXISTS "${schemaName}".flow_builder_graphs (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      name text NOT NULL UNIQUE,
+      definition jsonb NOT NULL DEFAULT '{"version":1,"nodes":[],"edges":[],"viewport":{"x":0,"y":0,"zoom":1}}'::jsonb,
+      created_by uuid REFERENCES "${schemaName}".users(id) ON DELETE SET NULL,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      updated_at timestamptz NOT NULL DEFAULT now()
+    )
+  `),
+  );
   await db.execute(
     sql.raw(`
     CREATE TABLE IF NOT EXISTS "${schemaName}".flow_jobs (
@@ -115,6 +142,36 @@ async function createTenantSchemaAndTables(
   );
 }
 
+// The migration names its tables without a schema, so it needs a connection
+// of its own with search_path pointing at the tenant schema.
+async function applyFlowVersionsMigration(
+  pool: ReturnType<typeof createDb>['pool'],
+  schemaName: string,
+) {
+  const client = await pool.connect();
+  try {
+    await client.query(`SET search_path TO "${schemaName}"`);
+    await client.query(readFlowVersionsMigration());
+  } finally {
+    client.release(true);
+  }
+}
+
+/** Inserts a flow, which versions and agents must reference, and returns its id. */
+export async function seedGraph(
+  tenantDbFactory: TenantDbFactory,
+  schemaName: string,
+): Promise<string> {
+  const db = tenantDbFactory.getTenantDb(schemaName);
+  const key = Math.random().toString(36).slice(2, 7).padEnd(5, '0');
+  const result = await db.execute<{ id: string }>(sql`
+    INSERT INTO flow_builder_graphs (name, flow_key)
+    VALUES (${`flow-${key}`}, ${`f${key}`})
+    RETURNING id
+  `);
+  return result.rows[0].id;
+}
+
 export async function seedFlowJob(
   tenantDbFactory: TenantDbFactory,
   schemaName: string,
@@ -141,4 +198,10 @@ export async function clearTenantSchema(
   const db = tenantDbFactory.getTenantDb(schemaName);
   await db.execute(sql`DELETE FROM inbox_tasks`);
   await db.execute(sql`DELETE FROM flow_jobs`);
+  await db.execute(sql`DELETE FROM agents`);
+  await db.execute(sql`DELETE FROM flow_builder_graph_versions`);
+  await db.execute(sql`DELETE FROM flow_builder_graphs`);
+  await db.execute(sql`DELETE FROM profiles`);
+  await db.execute(sql`DELETE FROM users`);
+  await db.execute(sql`DELETE FROM tenant_config`);
 }
