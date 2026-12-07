@@ -14,6 +14,7 @@ import { WorkerRunnerService } from './worker/worker-runner.service';
 import { ProgressPublisherService } from './progress/progress-publisher.service';
 import { TenantInboxTaskWriter } from './graph/tenant-inbox-task-writer';
 import { ExecutionOrchestratorService } from './orchestrator/execution-orchestrator.service';
+import { AgentLifecycleService } from './agents/agent-lifecycle.service';
 import { HeartbeatService } from './health/heartbeat.service';
 import { HealthController } from './health/health.controller';
 
@@ -62,6 +63,7 @@ function describeCause(err: unknown): string {
       provide: TenantInboxTaskWriter,
       useFactory: () => new TenantInboxTaskWriter(tenantDbFactory),
     },
+    AgentLifecycleService,
     ExecutionOrchestratorService,
     HeartbeatService,
   ],
@@ -72,8 +74,13 @@ export class AppModule implements OnModuleInit, OnModuleDestroy {
 
   constructor(private readonly orchestrator: ExecutionOrchestratorService) {}
 
+  // Two independent loops: a lifecycle job waiting on a slow iam must not
+  // delay anyone's runs.
   onModuleInit() {
-    this.pollLoop();
+    void this.pollLoop('poll loop', () => this.orchestrator.processNext());
+    void this.pollLoop('lifecycle loop', () =>
+      this.orchestrator.processNextLifecycle(),
+    );
   }
 
   async onModuleDestroy() {
@@ -82,14 +89,14 @@ export class AppModule implements OnModuleInit, OnModuleDestroy {
     await tenantDbFactory.closeAll();
   }
 
-  private async pollLoop() {
+  private async pollLoop(name: string, processOne: () => Promise<boolean>) {
     while (!this.stopping) {
       let ran = false;
       try {
-        ran = await this.orchestrator.processNext();
+        ran = await processOne();
       } catch (err) {
         this.logger.error(
-          `poll loop iteration failed: ${err instanceof Error ? err.message : String(err)}${describeCause(err)}`,
+          `${name} iteration failed: ${err instanceof Error ? err.message : String(err)}${describeCause(err)}`,
           err instanceof Error ? err.stack : undefined,
         );
       }

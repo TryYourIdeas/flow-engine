@@ -3,6 +3,7 @@ import { Client } from 'pg';
 import { ExecutionOrchestratorService } from './execution-orchestrator.service';
 import { JobClaimService } from '../jobs/job-claim.service';
 import { WorkerRunnerService } from '../worker/worker-runner.service';
+import { AgentLifecycleService } from '../agents/agent-lifecycle.service';
 import { ProgressPublisherService } from '../progress/progress-publisher.service';
 import { TenantRegistryService } from '../tenants/tenant-registry.service';
 import { TenantInboxTaskWriter } from '../graph/tenant-inbox-task-writer';
@@ -32,6 +33,7 @@ describe('ExecutionOrchestratorService', () => {
     workerRunnerService,
     progressPublisherService,
     inboxTaskWriter,
+    new AgentLifecycleService(),
   );
 
   const schemaA = 'tenant_test_orch_a';
@@ -306,5 +308,75 @@ describe('ExecutionOrchestratorService', () => {
 
     expect(rowA.status).toBe('failed');
     expect(rowB.status).toBe('failed');
+  }, 15000);
+
+  it('keeps processing runs of other tenants while a lifecycle job hangs on iam', async () => {
+    await seedTenant(publicDb, { slug: 'a', schemaName: schemaA });
+    await seedTenant(publicDb, { slug: 'b', schemaName: schemaB });
+    const publish = await seedFlowJob(tenantDbFactory, schemaA, {
+      type: 'publish',
+      input: { graphId: '11111111-1111-1111-1111-111111111111', version: 1 },
+    });
+    // Stands in for an iam call that does not answer.
+    let releaseIam!: () => void;
+    const iam = new Promise<void>((resolve) => (releaseIam = resolve));
+    let reachedIam!: () => void;
+    const calledIam = new Promise<void>((resolve) => (reachedIam = resolve));
+    const lifecycle = new AgentLifecycleService();
+    jest.spyOn(lifecycle, 'process').mockImplementation(() => {
+      reachedIam();
+      return iam;
+    });
+    const blocked = new ExecutionOrchestratorService(
+      tenantRegistry,
+      jobClaimService,
+      workerRunnerService,
+      progressPublisherService,
+      inboxTaskWriter,
+      lifecycle,
+    );
+
+    const hanging = blocked.processNextLifecycle();
+    await calledIam;
+    const run = await seedFlowJob(tenantDbFactory, schemaB, {
+      input: {
+        definition: {
+          entryNodeId: 'llm-1',
+          nodes: [
+            {
+              id: 'llm-1',
+              type: 'llm',
+              data: {
+                systemPrompt: 'test',
+                provider: 'anthropic',
+                model: 'claude-test',
+                temperature: 0.5,
+              },
+            },
+          ],
+          edges: [],
+          stateSchema: { fields: [] },
+        },
+        input: { input: 'hi' },
+      },
+    });
+
+    expect(await blocked.processNext()).toBe(true);
+
+    const [runRow] = await tenantDbFactory
+      .getTenantDb(schemaB)
+      .select()
+      .from(flowJobs)
+      .where(eq(flowJobs.id, run.id));
+    expect(runRow.status).toBe('completed');
+    const [publishRow] = await tenantDbFactory
+      .getTenantDb(schemaA)
+      .select()
+      .from(flowJobs)
+      .where(eq(flowJobs.id, publish.id));
+    expect(publishRow.status).toBe('running');
+
+    releaseIam();
+    await hanging;
   }, 15000);
 });

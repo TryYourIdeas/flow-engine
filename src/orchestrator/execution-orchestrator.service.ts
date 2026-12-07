@@ -1,5 +1,6 @@
-import { Injectable } from '@nestjs/common';
-import { JobClaimService } from '../jobs/job-claim.service';
+import { Injectable, Logger } from '@nestjs/common';
+import { JobClaimService, type JobLane } from '../jobs/job-claim.service';
+import { AgentLifecycleService } from '../agents/agent-lifecycle.service';
 import { WorkerRunnerService } from '../worker/worker-runner.service';
 import { ProgressPublisherService } from '../progress/progress-publisher.service';
 import { TenantRegistryService } from '../tenants/tenant-registry.service';
@@ -14,7 +15,12 @@ import type {
 
 @Injectable()
 export class ExecutionOrchestratorService {
-  private cursor = 0;
+  private readonly logger = new Logger(ExecutionOrchestratorService.name);
+  // One per lane, so work in one lane does not shift the other's turn.
+  private readonly cursors: Record<JobLane, number> = {
+    runs: 0,
+    lifecycle: 0,
+  };
 
   constructor(
     private readonly tenantRegistry: TenantRegistryService,
@@ -22,31 +28,53 @@ export class ExecutionOrchestratorService {
     private readonly workerRunnerService: WorkerRunnerService,
     private readonly progressPublisherService: ProgressPublisherService,
     private readonly inboxTaskWriter: TenantInboxTaskWriter,
+    private readonly agentLifecycleService: AgentLifecycleService,
   ) {}
 
   /**
-   * Claims and fully runs one pending job from whichever tenant schema has
-   * one, round-robining across tenants (starting from the schema after the
-   * one that yielded work last time) so no single tenant can starve the
-   * others under sustained load. Returns false if no tenant had a pending
-   * job.
+   * Claims and fully runs one pending run or resume job. Returns false if no
+   * tenant had one.
    */
   async processNext(): Promise<boolean> {
+    const job = await this.claimFromAnyTenant('runs');
+    if (!job) return false;
+    await this.processJob(job);
+    return true;
+  }
+
+  /**
+   * Claims and fully handles one lifecycle job (publish, retire, cleanup).
+   * Returns false if no tenant had one. An error leaves the job `running`, to
+   * be reclaimed when its lease expires.
+   */
+  async processNextLifecycle(): Promise<boolean> {
+    const job = await this.claimFromAnyTenant('lifecycle');
+    if (!job) return false;
+    this.logger.log(
+      `lifecycle job claimed: id=${job.id} type=${job.type} schema=${job.schemaName} attempts=${job.attempts}`,
+    );
+    await this.agentLifecycleService.process(job);
+    return true;
+  }
+
+  /**
+   * Round-robins across tenants (starting from the schema after the one that
+   * yielded work last time) so no single tenant can starve the others under
+   * sustained load.
+   */
+  private async claimFromAnyTenant(lane: JobLane): Promise<ClaimedJob | null> {
     const schemas = await this.tenantRegistry.listTenantSchemas();
-    if (schemas.length === 0) return false;
 
     for (let offset = 0; offset < schemas.length; offset++) {
-      const index = (this.cursor + offset) % schemas.length;
-      const schemaName = schemas[index]!;
-      const job = await this.jobClaimService.claimNext(schemaName);
+      const index = (this.cursors[lane] + offset) % schemas.length;
+      const job = await this.jobClaimService.claimNext(schemas[index], lane);
       if (job) {
-        this.cursor = (index + 1) % schemas.length;
-        await this.processJob(job);
-        return true;
+        this.cursors[lane] = (index + 1) % schemas.length;
+        return job;
       }
     }
 
-    return false;
+    return null;
   }
 
   private async processJob(job: ClaimedJob): Promise<void> {
@@ -116,6 +144,9 @@ export class ExecutionOrchestratorService {
     if (job.type === 'run') {
       const { definition, input } = job.input as RunJobInput;
       return { kind: 'start', runId, schemaName: job.schemaName, definition, input };
+    }
+    if (job.type !== 'resume') {
+      throw new Error(`job '${job.id}' of type '${job.type}' is not a run`);
     }
     const { definition, resumeValues } = job.input as ResumeJobInput;
     return { kind: 'resume', runId, schemaName: job.schemaName, definition, resumeValues };

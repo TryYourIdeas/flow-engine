@@ -17,5 +17,7 @@ export interface ClaimedJob {
   graphId: string;
   userId: string;
   runId: string | null;
+  /** Failed attempts so far; only lifecycle jobs are retried, so 0 for runs. */
+  attempts: number;
   input: unknown;
 }
