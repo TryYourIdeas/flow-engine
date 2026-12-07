@@ -50,5 +50,17 @@ and subscribe to progress.
   `jobs.error`. Both paths are handled by `ExecutionOrchestratorService.processNext()`
   (`src/orchestrator/execution-orchestrator.service.ts`), which is careful not to double-report a
   failure that already made it to the database (see the inline comment on `alreadyFailed`).
-- Only `run` jobs are handled today; a `resume` job (for the currently-unimplemented pause/resume
-  flow) throws.
+- `resume` jobs continue a run that paused on a form node. When a run ends, its earlier `waiting` rows end with the
+  same status, in the same transaction.
+
+## Flow publishing and agent lifecycle
+
+- A second poll loop handles `publish`, `retire` and `cleanup` jobs, so a slow `iam` does not delay runs.
+- **Publish**: derives each agent's Ed25519 key (never stored), registers it in `iam` with the tenant's registrar token,
+  then makes the version `published` and the previous one `deprecated`.
+- **Retire**: revokes the keys of a deprecated version once it has no run in progress, or of an archived flow.
+- **Cleanup**: removes the agents of an abandoned publish and returns the version to `draft`.
+- Retries with backoff, a 5 minute lease with takeover, and boot validation of the configuration.
+- Not included: running Agent nodes, key rotation, agent discovery.
+
+See [`manual.md`](manual.md#flow-publishing-and-agent-lifecycle).

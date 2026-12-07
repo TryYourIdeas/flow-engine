@@ -78,3 +78,149 @@ it should run once at process bootstrap instead.
 **Value:** Removes a redundant round-trip per execution.
 
 **Consequence of not having it:** Slightly higher per-execution latency; no correctness impact.
+
+## Flow publishing and agent lifecycle (deferred 2026-12-06)
+
+SQL below is per tenant schema: run `SET search_path TO "<tenant schema>";` first, on a backed-up database.
+
+### Retire jobs that used up their attempts
+
+**Description:** A `retire` job that fails every attempt ends `failed`. The agents stay `retiring`, their keys stay
+unrevoked in `iam`, and nothing queues another job. Needs automatic re-queueing (or a periodic sweep) and an alert.
+
+**Value:** Retired versions reliably lose their keys without an operator watching the logs.
+
+**Consequence of not having it:** Keys of retired agents remain valid in `iam` until someone notices. `home` reports
+`retiring` agents as `disabled`, so tokens are refused while that lookup is in place, and the profile cannot be deleted.
+
+**Manual requeue until then:**
+
+1. Find them (also logged as `lifecycle job failed: ... type=retire`):
+
+   ```sql
+   SELECT id, graph_id, graph_version, error, updated_at FROM flow_jobs WHERE type = 'retire' AND status = 'failed';
+   SELECT graph_id, graph_version, name, agent_id, kid, error FROM agents WHERE status = 'retiring';
+   ```
+
+2. Fix the cause named in `error` (`iam` reachable, registrar token valid, engine variables).
+3. Queue the job again (the attempt count must be reset):
+
+   ```sql
+   UPDATE flow_jobs SET status = 'pending', attempts = 0, run_after = NULL, error = NULL, updated_at = now()
+   WHERE id = '<job id>' AND type = 'retire' AND status = 'failed';
+   ```
+
+4. Check that the job is `completed` and the agents are `retired`.
+
+The `UPDATE` was checked on 2026-12-06 on a throwaway Postgres 18 with synthetic rows (the row becomes claimable); it
+has not been used on a real environment.
+
+### Backfill rows left `waiting` by runs that already ended
+
+**Description:** Before this change the `run` row of a paused run, and earlier `resume` rows, stayed `waiting` after the
+run finished. Runs ending from now on are closed; older rows are not touched (changing existing tenant data was not part
+of the work). `home`'s backlog records the same item (I6).
+
+**Value:** Flows that once paused on a form can be archived, and run history and runs-in-progress counts are right.
+
+**Consequence of not having it:** Those flows answer "A run of this flow is in progress" to archive forever. Rows from
+before `home`'s migration 0015 have no `graph_version`, so they do not block retirement of a deprecated version.
+
+**One-off statement.** Checked on 2026-12-06 on a throwaway Postgres 18 with synthetic rows (finished runs closed with
+their final status, a run still paused or with a pending resume untouched, second execution changes nothing). It has
+**not been run against real tenant data**.
+
+```sql
+UPDATE flow_jobs w SET status = r.status, updated_at = now()
+FROM flow_jobs r
+WHERE w.status = 'waiting' AND w.type IN ('run', 'resume')
+  AND r.run_id = w.run_id AND r.type = 'resume' AND r.status IN ('completed', 'failed');
+```
+
+### A registrar token of the wrong tenant reads as "already done"
+
+**Description:** `iam` answers `Agent not found.` for an agent of another tenant. Revoke and delete treat that answer as
+success, so a registrar token stored in the wrong tenant makes retire and cleanup report success.
+
+**Value:** Retirement could not be reported while the key is still live.
+
+**Consequence of not having it:** In that misconfiguration agents are marked `retired` (or removed from `home`) while
+`iam` still holds them with live keys, with no error.
+
+### A stalled instance can still register an agent after losing its job
+
+**Description:** The lease stops database writes of a former owner, not an HTTP request already under way. An instance
+stalled for more than the 5 minute lease with a registration in flight can create the agent in `iam` after another
+instance has moved on.
+
+**Value:** No agent in `iam` without a matching state in `home`.
+
+**Consequence of not having it:** After such a stall (very unlikely) an agent may exist in `iam` that no row records, for
+example after an abandon; it has to be removed by hand.
+
+### A lost answer plus a broken registrar token blocks abandon
+
+**Description:** The key id is recorded before registering. If the answer was lost, cleanup must ask `iam`; with a
+registrar token that is missing, cannot be decrypted or is refused, it cannot, and the version stays `publish_failed`.
+
+**Value:** An author could leave a failed publish without waiting for an operator.
+
+**Consequence of not having it:** The flow cannot be edited until the token is rotated (`home` admin tenant page) and
+Abandon is run again.
+
+### A failed agent that still has an `agent_id` does not protect its profile
+
+**Description:** After a cleanup that failed half way, a row can be `pending` with an `agent_id`; if a retried publish
+then fails for good, it becomes `failed` and keeps the `agent_id`. `home`'s `deleteProfile` counts only `pending`,
+`registered` and `retiring`. The fix belongs in `home` (count rows with an `agent_id` that are not `retired`) or here.
+
+**Value:** A profile cannot be removed while `iam` may still hold an agent that uses it.
+
+**Consequence of not having it:** The profile can be deleted (the row's `profile_id` becomes NULL) while the agent still
+exists in `iam`.
+
+### No override for the retry backoff
+
+**Description:** The backoff is fixed (60 s doubling, at most 10 min). The plan expected a short override for tests.
+
+**Value:** Faster end-to-end tests, and tuning per environment.
+
+**Consequence of not having it:** `test:e2e:agents` waits a real minute, and the delays cannot be changed in production.
+
+### `start:prod` points at a file the build does not produce
+
+**Description:** `package.json` runs `node dist/main`; the build emits `dist/src/main.js` (as `project-config.json`
+uses). Predates this work.
+
+**Value:** `npm run start:prod` works.
+
+**Consequence of not having it:** `npm run start:prod` fails with "Cannot find module".
+
+### Retirement when the last run ends cannot happen yet for versions with agents
+
+**Description:** The design contradicts itself: `home` answers `422` to running a version with Agent nodes (spec
+sections 3 and 9.2), while section 14 expects a paused run of such a version whose end retires its agents. The
+end-to-end test inserts that run job directly. To settle when Agent nodes can run: re-test the path through `home`.
+
+**Value:** The behaviour is verified the way a user reaches it.
+
+**Consequence of not having it:** The "last run ends" trigger is exercised by tests only; users reach retirement through
+publishing a newer version or archiving.
+
+### Smaller items from the reviews
+
+**Description:**
+- The inbox task is created before the job is marked `waiting`; with two instances a very fast resume could leave the
+  row `waiting` for good.
+- Earlier rows of a failed run are closed as `failed` without an `error`, so `home`'s run view shows no reason.
+- If `complete` throws, a successful run is then marked `failed`.
+- During a database outage both loops log one claim error per tenant about every second.
+- Shutdown does not wait for a lifecycle job in flight (it is taken over after the lease).
+- `app.module.ts` still has its own `DATABASE_URL` default; boot validation makes it unused when started via `main.ts`.
+- `.gitignore` ignores `.env.example` (it was force-added); add `!.env.example`.
+- The schema mirror's parity test compares column names and nullability, not types or defaults.
+
+**Value:** Better diagnosis and fewer edge cases.
+
+**Consequence of not having it:** Rare stuck or unexplained runs, noisy logs, and changes to `.env.example` that are easy
+to miss.
