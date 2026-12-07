@@ -16,8 +16,9 @@ import {
   ensureTenantsTable,
   seedFlowJob,
   clearTenantSchema,
+  seedGraph,
 } from '../db/test/seed';
-import { flowJobs, inboxTasks } from '../db/schema/tenant';
+import { flowJobs, graphVersions, inboxTasks } from '../db/schema/tenant';
 
 describe('ExecutionOrchestratorService', () => {
   const { db: publicDb, pool } = testDb();
@@ -243,13 +244,24 @@ describe('ExecutionOrchestratorService', () => {
       stateSchema: { fields: [{ key: 'approved', type: 'boolean' }] },
     };
 
+    const graphId = await seedGraph(tenantDbFactory, schemaA);
+    const db = tenantDbFactory.getTenantDb(schemaA);
+    await db
+      .insert(graphVersions)
+      .values({ graphId, version: 1, status: 'published', definition: {} });
     const started = await seedFlowJob(tenantDbFactory, schemaA, {
+      graphId,
+      graphVersion: 1,
       input: { definition, input: { input: 'hi' } },
     });
     await orchestrator.processNext();
+    // A newer version is published while the run waits on the form.
+    await db.update(graphVersions).set({ status: 'deprecated' });
 
     const resumed = await seedFlowJob(tenantDbFactory, schemaA, {
       type: 'resume',
+      graphId,
+      graphVersion: 1,
       runId: started.id,
       input: { definition, resumeValues: { approved: true } },
     });
@@ -257,12 +269,14 @@ describe('ExecutionOrchestratorService', () => {
     const ran = await orchestrator.processNext();
     expect(ran).toBe(true);
 
-    const db = tenantDbFactory.getTenantDb(schemaA);
-    const [row] = await db
-      .select()
-      .from(flowJobs)
-      .where(eq(flowJobs.id, resumed.id));
-    expect(row.status).toBe('completed');
+    const rows = await db.select().from(flowJobs);
+    const statusOf = (id: string) => rows.find((r) => r.id === id)?.status;
+    expect(statusOf(resumed.id)).toBe('completed');
+    expect(statusOf(started.id)).toBe('completed');
+    expect(rows.filter((r) => r.status === 'waiting')).toEqual([]);
+    expect(rows.filter((r) => r.type === 'retire')).toMatchObject([
+      { status: 'pending', input: { graphId, version: 1 } },
+    ]);
   }, 15000);
 
   it('round-robins across tenants instead of starving one', async () => {
