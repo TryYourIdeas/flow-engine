@@ -1,5 +1,4 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { createHash } from 'node:crypto';
 import {
   and,
   asc,
@@ -15,7 +14,7 @@ import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { JobLease, LeaseLostError, type TenantTx } from './job-lease';
 import { describeCause } from '../common/describe-cause';
 import type { EngineConfig } from '../config/config';
-import { deriveAgentKey, type AgentKey } from '../crypto/agent-keys';
+import { deriveAgentKey, keyId, type AgentKey } from '../crypto/agent-keys';
 import { decryptTenantSecret } from '../crypto/tenant-secret';
 import * as tenantSchema from '../db/schema/tenant';
 import type { TenantDbFactory } from '../db/tenantDb';
@@ -71,13 +70,6 @@ interface Context {
   version: number;
   lease: JobLease;
   attempt: number;
-}
-
-/** The RFC 7638 thumbprint, which is the kid iam gives a key. */
-function keyId({ x }: AgentKey['publicJwk']): string {
-  return createHash('sha256')
-    .update(JSON.stringify({ crv: 'Ed25519', kty: 'OKP', x }))
-    .digest('base64url');
 }
 
 /** The id iam builds for an agent of a flow version. */

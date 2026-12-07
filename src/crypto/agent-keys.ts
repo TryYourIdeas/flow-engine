@@ -1,4 +1,4 @@
-import { createPrivateKey, hkdfSync, KeyObject } from 'node:crypto';
+import { createHash, createPrivateKey, hkdfSync, KeyObject } from 'node:crypto';
 
 export interface AgentKeyInput {
   master: Buffer;
@@ -42,4 +42,11 @@ export function deriveAgentKey(input: AgentKeyInput): AgentKey {
     x: string;
   };
   return { privateKey, publicJwk: { kty: 'OKP', crv: 'Ed25519', x } };
+}
+
+/** The RFC 7638 thumbprint, which is the kid iam gives a key. */
+export function keyId({ x }: AgentKey['publicJwk']): string {
+  return createHash('sha256')
+    .update(JSON.stringify({ crv: 'Ed25519', kty: 'OKP', x }))
+    .digest('base64url');
 }

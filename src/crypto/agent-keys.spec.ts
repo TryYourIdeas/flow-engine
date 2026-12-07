@@ -1,5 +1,5 @@
 import { createPublicKey, sign, verify } from 'node:crypto';
-import { deriveAgentKey } from './agent-keys';
+import { deriveAgentKey, keyId } from './agent-keys';
 
 const base = {
   master: Buffer.alloc(32, 7),
@@ -10,6 +10,16 @@ const base = {
 };
 
 describe('deriveAgentKey', () => {
+  // Fixed vector, computed independently of this code (HKDF by hand, public key
+  // by openssl). If it fails, every key already registered in iam would change.
+  it('derives the pinned key and key id', () => {
+    const { publicJwk } = deriveAgentKey(base);
+    expect(publicJwk.x).toBe('wO8FDTzauW1vp1fE7GhE-Shrkd5TQEdZlvcfCdxS2Sk');
+    expect(keyId(publicJwk)).toBe(
+      'wsIOisLQqIzD6iOzFnK7DN6rtZEB6ktaHUu_rOAXjoY',
+    );
+  });
+
   it('is deterministic', () => {
     expect(deriveAgentKey(base).publicJwk.x).toBe(
       deriveAgentKey(base).publicJwk.x,

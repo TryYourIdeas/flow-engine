@@ -2,6 +2,11 @@
 
 Summary of work done, most recent first.
 
+## 2026-12-07 — PR review fixes
+
+- `.env.example` no longer suggests `IAM_CLIENT_ID=flow-engine`; it must be `home`'s client id.
+- Test with a fixed agent key and key id, so a change to the derivation cannot pass unnoticed.
+
 ## 2026-12-07 — Lint cleanup
 
 Branch `feat/flow-publish-agents`. `eslint` reported 59 problems, most of them already on `main`; it now reports none.
