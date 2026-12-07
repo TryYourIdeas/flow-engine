@@ -1,10 +1,11 @@
-import { inspect } from 'node:util';
 import {
   Logger,
   Module,
   type OnModuleDestroy,
   type OnModuleInit,
 } from '@nestjs/common';
+import { describeCause } from './common/describe-cause';
+import { ENGINE_CONFIG, loadConfig, type EngineConfig } from './config/config';
 import { createDb } from './db/client';
 import { TenantDbFactory } from './db/tenantDb';
 import { TenantRegistryService } from './tenants/tenant-registry.service';
@@ -13,6 +14,8 @@ import { WorkerRunnerService } from './worker/worker-runner.service';
 import { ProgressPublisherService } from './progress/progress-publisher.service';
 import { TenantInboxTaskWriter } from './graph/tenant-inbox-task-writer';
 import { ExecutionOrchestratorService } from './orchestrator/execution-orchestrator.service';
+import { AgentLifecycleService } from './agents/agent-lifecycle.service';
+import { IamRegistrarClient } from './iam/registrar-client';
 import { HeartbeatService } from './health/heartbeat.service';
 import { HealthController } from './health/health.controller';
 
@@ -27,22 +30,10 @@ const connectionString =
 const { db, pool } = createDb(connectionString);
 const tenantDbFactory = new TenantDbFactory(connectionString);
 
-// Drizzle wraps driver errors as "Failed query: ..." and keeps the real
-// Postgres error (code, detail, message) on `cause`. Surface it so the log
-// names the actual failure instead of only the wrapper message.
-function describeCause(err: unknown): string {
-  const cause = (err as { cause?: unknown } | null)?.cause;
-  if (cause === undefined) return '';
-  if (cause instanceof Error) {
-    const { code, detail } = cause as { code?: string; detail?: string };
-    return ` | cause: ${cause.message}${code ? ` (code=${code})` : ''}${detail ? ` detail=${detail}` : ''}`;
-  }
-  return ` | cause: ${inspect(cause)}`;
-}
-
 @Module({
   controllers: [HealthController],
   providers: [
+    { provide: ENGINE_CONFIG, useFactory: () => loadConfig() },
     {
       provide: TenantRegistryService,
       useFactory: () => new TenantRegistryService(db),
@@ -60,6 +51,20 @@ function describeCause(err: unknown): string {
       provide: TenantInboxTaskWriter,
       useFactory: () => new TenantInboxTaskWriter(tenantDbFactory),
     },
+    {
+      provide: IamRegistrarClient,
+      useFactory: (config: EngineConfig) => new IamRegistrarClient(config),
+      inject: [ENGINE_CONFIG],
+    },
+    {
+      provide: AgentLifecycleService,
+      useFactory: (
+        registry: TenantRegistryService,
+        iam: IamRegistrarClient,
+        config: EngineConfig,
+      ) => new AgentLifecycleService(tenantDbFactory, registry, iam, config),
+      inject: [TenantRegistryService, IamRegistrarClient, ENGINE_CONFIG],
+    },
     ExecutionOrchestratorService,
     HeartbeatService,
   ],
@@ -70,8 +75,13 @@ export class AppModule implements OnModuleInit, OnModuleDestroy {
 
   constructor(private readonly orchestrator: ExecutionOrchestratorService) {}
 
+  // Two independent loops: a lifecycle job waiting on a slow iam must not
+  // delay anyone's runs.
   onModuleInit() {
-    this.pollLoop();
+    void this.pollLoop('poll loop', () => this.orchestrator.processNext());
+    void this.pollLoop('lifecycle loop', () =>
+      this.orchestrator.processNextLifecycle(),
+    );
   }
 
   async onModuleDestroy() {
@@ -80,14 +90,14 @@ export class AppModule implements OnModuleInit, OnModuleDestroy {
     await tenantDbFactory.closeAll();
   }
 
-  private async pollLoop() {
+  private async pollLoop(name: string, processOne: () => Promise<boolean>) {
     while (!this.stopping) {
       let ran = false;
       try {
-        ran = await this.orchestrator.processNext();
+        ran = await processOne();
       } catch (err) {
         this.logger.error(
-          `poll loop iteration failed: ${err instanceof Error ? err.message : String(err)}${describeCause(err)}`,
+          `${name} iteration failed: ${err instanceof Error ? err.message : String(err)}${describeCause(err)}`,
           err instanceof Error ? err.stack : undefined,
         );
       }

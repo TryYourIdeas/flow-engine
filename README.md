@@ -1,102 +1,58 @@
-<p align="center">
-  <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
-</p>
+# flow-engine
 
-[circleci-image]: https://img.shields.io/circleci/build/github/nestjs/nest/master?token=abc123def456
-[circleci-url]: https://circleci.com/gh/nestjs/nest
+A NestJS worker process that executes the flows queued by `home`'s flow builder, and manages the identities of the
+agents in them. It has no UI and no API beyond `GET /health`. It works on `home`'s own Postgres database: it finds
+tenants in `public.tenants` and reads and writes each tenant schema, whose tables `home` owns and migrates.
 
-  <p align="center">A progressive <a href="http://nodejs.org" target="_blank">Node.js</a> framework for building efficient and scalable server-side applications.</p>
-    <p align="center">
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/v/@nestjs/core.svg" alt="NPM Version" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/l/@nestjs/core.svg" alt="Package License" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/dm/@nestjs/common.svg" alt="NPM Downloads" /></a>
-<a href="https://circleci.com/gh/nestjs/nest" target="_blank"><img src="https://img.shields.io/circleci/build/github/nestjs/nest/master" alt="CircleCI" /></a>
-<a href="https://discord.gg/G7Qnnhy" target="_blank"><img src="https://img.shields.io/badge/discord-online-brightgreen.svg" alt="Discord"/></a>
-<a href="https://opencollective.com/nest#backer" target="_blank"><img src="https://opencollective.com/nest/backers/badge.svg" alt="Backers on Open Collective" /></a>
-<a href="https://opencollective.com/nest#sponsor" target="_blank"><img src="https://opencollective.com/nest/sponsors/badge.svg" alt="Sponsors on Open Collective" /></a>
-  <a href="https://paypal.me/kamilmysliwiec" target="_blank"><img src="https://img.shields.io/badge/Donate-PayPal-ff3f59.svg" alt="Donate us"/></a>
-    <a href="https://opencollective.com/nest#sponsor"  target="_blank"><img src="https://img.shields.io/badge/Support%20us-Open%20Collective-41B883.svg" alt="Support us"></a>
-  <a href="https://twitter.com/nestframework" target="_blank"><img src="https://img.shields.io/twitter/follow/nestframework.svg?style=social&label=Follow" alt="Follow us on Twitter"></a>
-</p>
-  <!--[![Backers on Open Collective](https://opencollective.com/nest/backers/badge.svg)](https://opencollective.com/nest#backer)
-  [![Sponsors on Open Collective](https://opencollective.com/nest/sponsors/badge.svg)](https://opencollective.com/nest#sponsor)-->
+Two independent loops run in the process:
 
-## Description
+- **runs**: `run` and `resume` jobs, each executed in a `worker_thread`;
+- **lifecycle**: `publish`, `retire` and `cleanup` jobs, which derive agent keys and register, revoke and remove agents
+  in `iam`. A slow `iam` does not delay runs.
 
-[Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
-
-## Project setup
+## Run it
 
 ```bash
-$ npm install
+npm install
+cp .env.example .env        # then fill in the two secrets, IAM_URL and IAM_CLIENT_ID
+docker compose up -d        # local Postgres on localhost:5433
+npm run db:migrate
+npm run start:dev
 ```
 
-## Compile and run the project
+For a production build run `npm run build`, then `node dist/src/main.js` (the `start:prod` script points at
+`dist/main`, which the build does not produce; see [`docs/backlog.md`](docs/backlog.md)).
+
+## Configuration
+
+Validated at boot: the process exits naming the variable that is missing or invalid. Secret values are never logged.
+
+| Variable | Required | Default | Meaning |
+|---|---|---|---|
+| `DATABASE_URL` | yes | | `home`'s Postgres database |
+| `AGENT_KEY_MASTER_SECRET` | yes | | 64 hex characters; agent signing keys are derived from it |
+| `NUXT_TENANT_SECRET_ENCRYPTION_KEY` | yes | | 64 hex characters; the same value as in `home` |
+| `IAM_URL` | yes | | `http(s)` base URL of `iam` |
+| `IAM_CLIENT_ID` | yes | | `home`'s `iam` client id |
+| `IAM_HTTP_TIMEOUT_MS` | no | `10000` | timeout of each call to `iam` |
+| `LIFECYCLE_JOB_MAX_ATTEMPTS` | no | `6` | attempts of a publish or cleanup job |
+| `LIFECYCLE_RETIRE_MAX_ATTEMPTS` | no | `150` | attempts of a retire job (about 24 hours) |
+| `PORT` | no | `4000` | port of `GET /health` |
+| `NUXT_ADD_DEBUG_LOGS` | no | off | `true` adds tracing log lines |
+
+Details and deployment order: [`docs/user-guides/config.md`](docs/user-guides/config.md).
+
+## Tests
 
 ```bash
-# development
-$ npm run start
-
-# watch mode
-$ npm run start:dev
-
-# production mode
-$ npm run start:prod
+npm test                    # unit tests, no database
+npm run test:integration    # *.integration.spec.ts, needs a disposable Postgres at DATABASE_URL
+npm run test:e2e:agents     # home + iam + flow-engine end to end, see test/e2e/README.md
+npm run test:e2e            # everything under test/e2e
 ```
 
-## Run tests
+To run some integration specs only, use `npm run test:integration -- --testPathPatterns <name>`.
 
-```bash
-# unit tests (no database needed; collaborators are faked)
-$ npm run test
+## Documentation
 
-# integration tests (*.integration.spec.ts; need Postgres at DATABASE_URL,
-# e.g. `docker compose up -d postgres`)
-$ npm run test:integration
-
-# e2e tests
-$ npm run test:e2e
-
-# test coverage
-$ npm run test:cov
-```
-
-## Deployment
-
-When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
-
-If you are looking for a cloud-based platform to deploy your NestJS application, check out [Mau](https://mau.nestjs.com), our official platform for deploying NestJS applications on AWS. Mau makes deployment straightforward and fast, requiring just a few simple steps:
-
-```bash
-$ npm install -g @nestjs/mau
-$ mau deploy
-```
-
-With Mau, you can deploy your application in just a few clicks, allowing you to focus on building features rather than managing infrastructure.
-
-## Resources
-
-Check out a few resources that may come in handy when working with NestJS:
-
-- Visit the [NestJS Documentation](https://docs.nestjs.com) to learn more about the framework.
-- For questions and support, please visit our [Discord channel](https://discord.gg/G7Qnnhy).
-- To dive deeper and get more hands-on experience, check out our official video [courses](https://courses.nestjs.com/).
-- Deploy your application to AWS with the help of [NestJS Mau](https://mau.nestjs.com) in just a few clicks.
-- Visualize your application graph and interact with the NestJS application in real-time using [NestJS Devtools](https://devtools.nestjs.com).
-- Need help with your project (part-time to full-time)? Check out our official [enterprise support](https://enterprise.nestjs.com).
-- To stay in the loop and get updates, follow us on [X](https://x.com/nestframework) and [LinkedIn](https://linkedin.com/company/nestjs).
-- Looking for a job, or have a job to offer? Check out our official [Jobs board](https://jobs.nestjs.com).
-
-## Support
-
-Nest is an MIT-licensed open source project. It can grow thanks to the sponsors and support by the amazing backers. If you'd like to join them, please [read more here](https://docs.nestjs.com/support).
-
-## Stay in touch
-
-- Author - [Kamil Myśliwiec](https://twitter.com/kammysliwiec)
-- Website - [https://nestjs.com](https://nestjs.com/)
-- Twitter - [@nestframework](https://twitter.com/nestframework)
-
-## License
-
-Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
+Start at [`docs/index.md`](docs/index.md).

@@ -76,7 +76,14 @@ describe('WorkerRunnerService', () => {
             label: 'Approval',
             prompt: 'Approve?',
             assigneeMode: 'launcher',
-            fields: [{ key: 'approved', label: 'Approved?', type: 'boolean', required: true }],
+            fields: [
+              {
+                key: 'approved',
+                label: 'Approved?',
+                type: 'boolean',
+                required: true,
+              },
+            ],
           },
         },
       ],

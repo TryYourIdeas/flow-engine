@@ -37,7 +37,11 @@ async function main() {
         ? ({ kind: 'start', input: data.input.input } as const)
         : ({ kind: 'resume', resumeValues: data.resumeValues } as const);
 
-    for await (const event of interpreter.run(data.definition, data.runId, input)) {
+    for await (const event of interpreter.run(
+      data.definition,
+      data.runId,
+      input,
+    )) {
       if (event.kind === 'token') {
         post({ kind: 'token', nodeId: event.nodeId, token: event.token });
       } else {

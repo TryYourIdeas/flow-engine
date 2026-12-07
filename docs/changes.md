@@ -2,6 +2,36 @@
 
 Summary of work done, most recent first.
 
+## 2026-12-07 — PR review fixes
+
+- `.env.example` no longer suggests `IAM_CLIENT_ID=flow-engine`; it must be `home`'s client id.
+- Test with a fixed agent key and key id, so a change to the derivation cannot pass unnoticed.
+- A `retire` job has its own limit, `LIFECYCLE_RETIRE_MAX_ATTEMPTS` (150, about 24 hours instead of about 25 minutes).
+- A revoke counts only on `200` with that agent's body, and a delete only on `204`; any other `2xx` is an error.
+
+## 2026-12-07 — Lint cleanup
+
+Branch `feat/flow-publish-agents`. `eslint` reported 59 problems, most of them already on `main`; it now reports none.
+Fixed in the code, without disabling or relaxing any rule. The graph interpreter's untyped `any` builder is replaced by
+a small interface for the `StateGraph` methods it uses.
+
+## 2026-12-06 — Flow publishing: agent keys, `iam` registration and retirement
+
+Branch `feat/flow-publish-agents`, not yet merged or deployed. Depends on `home`'s tenant migration
+`0015_flow_versions_agents` and on `iam`'s `feat/agent-registration-support`.
+
+- **Configuration is validated at boot.** New required variables `AGENT_KEY_MASTER_SECRET`,
+  `NUXT_TENANT_SECRET_ENCRYPTION_KEY`, `IAM_URL`, `IAM_CLIENT_ID` (and `DATABASE_URL` is now required); optional
+  `IAM_HTTP_TIMEOUT_MS`, `LIFECYCLE_JOB_MAX_ATTEMPTS`. An existing deployment without them will not start.
+- Agent keys derived with HKDF (never stored); reader for `home`'s encrypted tenant secrets.
+- Mirror of `flow_builder_graph_versions`, `agents`, `tenant_config` and the new `flow_jobs` columns.
+- Client for `iam`'s registrar API. A revoke or delete counts as already done only on `iam`'s own not-found answer.
+- Separate lifecycle loop for `publish`, `retire` and `cleanup` jobs, with retry, backoff and a lease with takeover.
+  The runs loop claims only `run` and `resume`; a tenant whose claim query fails no longer stops the other tenants.
+- Ending a run closes its earlier `waiting` rows and queues the retirement of a deprecated version with no run left.
+- End-to-end test across `home`, `iam` and flow-engine (`npm run test:e2e:agents`).
+- No new runtime dependency.
+
 ## 2026-10-06 — Log NODE_ENV on startup
 
 `main.ts` now logs `NODE_ENV=<value>` (or `(unset)`) to the console once the app is created, just

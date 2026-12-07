@@ -1,4 +1,4 @@
-import { pgTable, uuid, text, timestamp } from 'drizzle-orm/pg-core';
+import { pgTable, uuid, text } from 'drizzle-orm/pg-core';
 
 // Hand-maintained mirror of home's own server/db/schema/public.ts `tenants`
 // table - owned and migrated by home, never by flow-engine. Only the
