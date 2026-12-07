@@ -222,5 +222,56 @@ publishing a newer version or archiving.
 
 **Value:** Better diagnosis and fewer edge cases.
 
-**Consequence of not having it:** Rare stuck or unexplained runs, noisy logs, and changes to `.env.example` that are easy
-to miss.
+**Consequence of not having it:** Rare stuck or unexplained runs, noisy logs, and a new file matching the ignore rule
+could be left out of a commit unnoticed (`.env.example` itself is tracked, so edits to it do show).
+
+### Any 2xx answer counts as revoked or removed
+
+**Description:** `IamRegistrarClient` treats every 2xx answer to a key revocation or an agent deletion as success. It
+should require what `iam` sends: an agent body for revoke and `204` for delete.
+
+**Value:** A wrong `IAM_URL`, or a proxy answering `200`, cannot make the engine record a retirement that never happened.
+
+**Consequence of not having it:** In such a misconfiguration agents are marked `retired` (or removed from `home`) while
+their keys stay valid in `iam`, with no error.
+
+### Debug tracing in the lifecycle service and lease
+
+**Description:** `agent-lifecycle.service.ts` and `job-lease.ts` have no tracing logs conditioned by
+`NUXT_ADD_DEBUG_LOGS` (a project rule): steps per agent, state read, lease renewals.
+
+**Value:** The flow of a publish, retire or cleanup can be followed in production.
+
+**Consequence of not having it:** Diagnosis relies on the outcome lines and the `iam` call traces; where a job stopped or
+why it skipped an agent has to be worked out from database state.
+
+### README does not say that a missing variable stops all runs
+
+**Description:** `README.md` says the engine fails to boot without the new variables, not that this stops runs for every
+tenant ([`user-guides/config.md`](user-guides/config.md) says so).
+
+**Value:** Someone deploying from the README alone sets the variables first.
+
+**Consequence of not having it:** An avoidable outage of all runs on deployment.
+
+### Workspace architecture documents are partly stale (`web/docs`)
+
+**Description:** In `agent-master-plan.md` the phase 1 row still says `feat/agent-identity` is pending review and merge,
+while the component table says it is merged (the row also has an extra table cell). The `next/application-architecture`
+component diagram and the technology view still show token exchange and do not show flow-engine calling `iam` or holding
+the master secret.
+
+**Value:** The architecture documents describe the system as built.
+
+**Consequence of not having it:** Readers get a wrong picture of what is merged and of which component holds the secret
+and calls `iam`.
+
+### A retried publish does not update an already registered agent's applications (`home`)
+
+**Description:** After a profile change, Retry refreshes `app_ids` only on rows that are not `registered` (`home`
+`server/lib/flow-builder/publish.ts`), and the engine skips `registered` rows. The engine follows spec 9.5, but
+acceptance criterion 7 reads as if the agent would be updated. The change belongs in `home` and its backlog.
+
+**Value:** A published agent has the applications its profile grants.
+
+**Consequence of not having it:** An agent registered by an earlier attempt keeps its old `iam` applications.
