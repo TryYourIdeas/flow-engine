@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { describeCause } from '../common/describe-cause';
 import { JobClaimService, type JobLane } from '../jobs/job-claim.service';
 import { AgentLifecycleService } from '../agents/agent-lifecycle.service';
 import { WorkerRunnerService } from '../worker/worker-runner.service';
@@ -60,17 +61,29 @@ export class ExecutionOrchestratorService {
   /**
    * Round-robins across tenants (starting from the schema after the one that
    * yielded work last time) so no single tenant can starve the others under
-   * sustained load.
+   * sustained load. A tenant whose claim fails (e.g. a schema missing a
+   * migration) is logged and skipped, so it cannot stop the lane for the rest.
    */
   private async claimFromAnyTenant(lane: JobLane): Promise<ClaimedJob | null> {
     const schemas = await this.tenantRegistry.listTenantSchemas();
 
+    const start = this.cursors[lane];
     for (let offset = 0; offset < schemas.length; offset++) {
-      const index = (this.cursors[lane] + offset) % schemas.length;
-      const job = await this.jobClaimService.claimNext(schemas[index], lane);
-      if (job) {
-        this.cursors[lane] = (index + 1) % schemas.length;
-        return job;
+      const index = (start + offset) % schemas.length;
+      const schemaName = schemas[index];
+      const next = (index + 1) % schemas.length;
+      try {
+        const job = await this.jobClaimService.claimNext(schemaName, lane);
+        if (job) {
+          this.cursors[lane] = next;
+          return job;
+        }
+      } catch (err) {
+        this.cursors[lane] = next;
+        this.logger.error(
+          `claim failed: lane=${lane} schema=${schemaName}: ${err instanceof Error ? err.message : String(err)}${describeCause(err)}`,
+          err instanceof Error ? err.stack : undefined,
+        );
       }
     }
 

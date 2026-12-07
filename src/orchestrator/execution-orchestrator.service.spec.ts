@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { ExecutionOrchestratorService } from './execution-orchestrator.service';
 import type { TenantRegistryService } from '../tenants/tenant-registry.service';
 import type { JobClaimService, JobLane } from '../jobs/job-claim.service';
@@ -383,4 +384,61 @@ describe('ExecutionOrchestratorService', () => {
     expect(claims.completed).toEqual([]);
     expect(claims.failed).toEqual([]);
   });
+
+  describe.each([
+    ['runs', 'run', () => orchestrator.processNext()],
+    ['lifecycle', 'retire', () => orchestrator.processNextLifecycle()],
+  ] as const)(
+    'a tenant whose claim fails in the %s lane',
+    (lane, type, processOne) => {
+      let errors: jest.SpyInstance;
+      let asked: string[];
+
+      beforeEach(() => {
+        registry.schemas = ['tenant_a', 'tenant_b', 'tenant_c'];
+        errors = jest.spyOn(Logger.prototype, 'error').mockImplementation();
+        asked = [];
+        // Same queues, answering for the healthy tenants.
+        const healthy = new FakeJobClaimService();
+        healthy.pending = claims.pending;
+        jest.spyOn(claims, 'claimNext').mockImplementation((schema, from) => {
+          asked.push(schema);
+          if (schema !== 'tenant_b') return healthy.claimNext(schema, from);
+          return Promise.reject(
+            new Error('Failed query: UPDATE flow_jobs', {
+              cause: Object.assign(new Error('column does not exist'), {
+                code: '42703',
+              }),
+            }),
+          );
+        });
+      });
+
+      afterEach(() => {
+        jest.restoreAllMocks();
+      });
+
+      it('is logged and skipped, and the tenants after it are still served', async () => {
+        claims.enqueue('tenant_c', { id: 'c-1', type });
+
+        expect(await processOne()).toBe(true);
+
+        expect(asked).toEqual(['tenant_a', 'tenant_b', 'tenant_c']);
+        expect(errors).toHaveBeenCalledTimes(1);
+        expect(errors).toHaveBeenCalledWith(
+          `claim failed: lane=${lane} schema=tenant_b: Failed query: UPDATE flow_jobs | cause: column does not exist (code=42703)`,
+          expect.any(String),
+        );
+      });
+
+      it('is left behind by the cursor when no other tenant has work', async () => {
+        expect(await processOne()).toBe(false);
+        asked.length = 0;
+
+        await processOne();
+
+        expect(asked).toEqual(['tenant_c', 'tenant_a', 'tenant_b']);
+      });
+    },
+  );
 });

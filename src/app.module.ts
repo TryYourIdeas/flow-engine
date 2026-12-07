@@ -1,10 +1,10 @@
-import { inspect } from 'node:util';
 import {
   Logger,
   Module,
   type OnModuleDestroy,
   type OnModuleInit,
 } from '@nestjs/common';
+import { describeCause } from './common/describe-cause';
 import { ENGINE_CONFIG, loadConfig } from './config/config';
 import { createDb } from './db/client';
 import { TenantDbFactory } from './db/tenantDb';
@@ -28,19 +28,6 @@ const connectionString =
   'postgres://flow_engine:flow_engine@localhost:5433/flow_engine';
 const { db, pool } = createDb(connectionString);
 const tenantDbFactory = new TenantDbFactory(connectionString);
-
-// Drizzle wraps driver errors as "Failed query: ..." and keeps the real
-// Postgres error (code, detail, message) on `cause`. Surface it so the log
-// names the actual failure instead of only the wrapper message.
-function describeCause(err: unknown): string {
-  const cause = (err as { cause?: unknown } | null)?.cause;
-  if (cause === undefined) return '';
-  if (cause instanceof Error) {
-    const { code, detail } = cause as { code?: string; detail?: string };
-    return ` | cause: ${cause.message}${code ? ` (code=${code})` : ''}${detail ? ` detail=${detail}` : ''}`;
-  }
-  return ` | cause: ${inspect(cause)}`;
-}
 
 @Module({
   controllers: [HealthController],
