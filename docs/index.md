@@ -26,5 +26,9 @@ conventions this doc set follows.
   component overview, layers, concurrency model.
 - [`architecture/technology-architecture.md`](architecture/technology-architecture.md) — stack,
   runtime, local infrastructure.
+- [`architecture/A2A-specs.md`](architecture/A2A-specs.md) — what the A2A v1.0 protocol requires,
+  including optional features (draft, Agent Node work).
+- [`architecture/agent-design.md`](architecture/agent-design.md) — draft A2A interface for Agent nodes:
+  engine ↔ containerised harness, state API, prompts, identity, Docker contract.
 - [`architecture/ADR/`](architecture/ADR/) — architectural decisions made in this repo, numbered
   sequentially.
