@@ -85,8 +85,9 @@ SQL below is per tenant schema: run `SET search_path TO "<tenant schema>";` firs
 
 ### Retire jobs that used up their attempts
 
-**Description:** A `retire` job that fails every attempt ends `failed`. The agents stay `retiring`, their keys stay
-unrevoked in `iam`, and nothing queues another job. Needs automatic re-queueing (or a periodic sweep) and an alert.
+**Description:** A `retire` job that fails every attempt (`LIFECYCLE_RETIRE_MAX_ATTEMPTS`, about 24 hours) ends
+`failed`. The agents stay `retiring`, their keys stay unrevoked in `iam`, and nothing queues another job (archiving the
+flow does). Needs a periodic sweep that queues it again, and an alert.
 
 **Value:** Retired versions reliably lose their keys without an operator watching the logs.
 
@@ -225,16 +226,6 @@ publishing a newer version or archiving.
 **Consequence of not having it:** Rare stuck or unexplained runs, noisy logs, and a new file matching the ignore rule
 could be left out of a commit unnoticed (`.env.example` itself is tracked, so edits to it do show).
 
-### Any 2xx answer counts as revoked or removed
-
-**Description:** `IamRegistrarClient` treats every 2xx answer to a key revocation or an agent deletion as success. It
-should require what `iam` sends: an agent body for revoke and `204` for delete.
-
-**Value:** A wrong `IAM_URL`, or a proxy answering `200`, cannot make the engine record a retirement that never happened.
-
-**Consequence of not having it:** In such a misconfiguration agents are marked `retired` (or removed from `home`) while
-their keys stay valid in `iam`, with no error.
-
 ### Debug tracing in the lifecycle service and lease
 
 **Description:** `agent-lifecycle.service.ts` and `job-lease.ts` have no tracing logs conditioned by
@@ -266,12 +257,33 @@ the master secret.
 **Consequence of not having it:** Readers get a wrong picture of what is merged and of which component holds the secret
 and calls `iam`.
 
-### A retried publish does not update an already registered agent's applications (`home`)
+## Deferred from the PR review (2026-12-07)
 
-**Description:** After a profile change, Retry refreshes `app_ids` only on rows that are not `registered` (`home`
-`server/lib/flow-builder/publish.ts`), and the engine skips `registered` rows. The engine follows spec 9.5, but
-acceptance criterion 7 reads as if the agent would be updated. The change belongs in `home` and its backlog.
+### No CI workflow
 
-**Value:** A published agent has the applications its profile grants.
+**Description:** The repository has no `.github/workflows`. `npm test` excludes `*.integration.spec.ts`, and the
+integration and end-to-end suites run only when someone runs them. Add a workflow for lint, type check, unit and
+integration tests (with a Postgres 18 service) and make it a required check.
 
-**Consequence of not having it:** An agent registered by an earlier attempt keeps its old `iam` applications.
+**Value:** The behaviour that only the integration suites cover (retry, abandon, retirement, lane separation) is checked
+on every PR.
+
+**Consequence of not having it:** A PR can look green while those suites fail.
+
+### `408` and `425` from `iam` are treated as permanent
+
+**Description:** Only network errors, `5xx` and `429` count as transient. A `408` or `425` (for example from a proxy)
+ends a publish on the first attempt.
+
+**Value:** A passing timeout does not need a manual Retry.
+
+**Consequence of not having it:** The version shows `publish_failed` for a momentary problem; Retry recovers.
+
+### Migration parity test is skipped without `home`'s file
+
+**Description:** `src/db/test/migration-sql.spec.ts` compares the checked-in copy of `home`'s `0015` with the original
+only when `../home` has it; otherwise it is skipped. Run it where both checkouts are present (CI), or fail instead.
+
+**Value:** Drift between the two copies is noticed.
+
+**Consequence of not having it:** Integration tests could run against DDL that `home` no longer applies.

@@ -24,6 +24,7 @@ describe('loadConfig', () => {
     expect(cfg.iamClientId).toBe('flow-engine');
     expect(cfg.iamHttpTimeoutMs).toBe(10000);
     expect(cfg.lifecycleMaxAttempts).toBe(6);
+    expect(cfg.lifecycleRetireMaxAttempts).toBe(150);
   });
 
   it('honours explicit numeric overrides', () => {
@@ -31,9 +32,11 @@ describe('loadConfig', () => {
       ...validEnv(),
       IAM_HTTP_TIMEOUT_MS: '2500',
       LIFECYCLE_JOB_MAX_ATTEMPTS: '3',
+      LIFECYCLE_RETIRE_MAX_ATTEMPTS: '9',
     });
     expect(cfg.iamHttpTimeoutMs).toBe(2500);
     expect(cfg.lifecycleMaxAttempts).toBe(3);
+    expect(cfg.lifecycleRetireMaxAttempts).toBe(9);
   });
 
   it.each([
@@ -87,6 +90,7 @@ describe('loadConfig', () => {
     ['IAM_HTTP_TIMEOUT_MS', '0'],
     ['LIFECYCLE_JOB_MAX_ATTEMPTS', '1.5'],
     ['LIFECYCLE_JOB_MAX_ATTEMPTS', '-2'],
+    ['LIFECYCLE_RETIRE_MAX_ATTEMPTS', '0'],
   ])('rejects %s=%s', (name, value) => {
     expect(() => loadConfig({ ...validEnv(), [name]: value })).toThrow(name);
   });

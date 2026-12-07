@@ -35,7 +35,8 @@ Validated at boot: the process exits naming the variable that is missing or inva
 | `IAM_URL` | yes | | `http(s)` base URL of `iam` |
 | `IAM_CLIENT_ID` | yes | | `home`'s `iam` client id |
 | `IAM_HTTP_TIMEOUT_MS` | no | `10000` | timeout of each call to `iam` |
-| `LIFECYCLE_JOB_MAX_ATTEMPTS` | no | `6` | attempts of a lifecycle job |
+| `LIFECYCLE_JOB_MAX_ATTEMPTS` | no | `6` | attempts of a publish or cleanup job |
+| `LIFECYCLE_RETIRE_MAX_ATTEMPTS` | no | `150` | attempts of a retire job (about 24 hours) |
 | `PORT` | no | `4000` | port of `GET /health` |
 | `NUXT_ADD_DEBUG_LOGS` | no | off | `true` adds tracing log lines |
 

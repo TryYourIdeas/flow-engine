@@ -351,12 +351,7 @@ describe('IamRegistrarClient', () => {
     it('posts the reason to the key', async () => {
       fetchMock.mockResolvedValueOnce(json(200, AGENT));
       await expect(
-        client.revokeKey(
-          TOKEN,
-          'writer-v2-0-0',
-          'kid/1',
-          'flow version retired',
-        ),
+        client.revokeKey(TOKEN, AGENT.agentId, 'kid/1', 'flow version retired'),
       ).resolves.toBe('revoked');
       const sent = request();
       expect(sent.url).toBe(`${BASE}/writer-v2-0-0/keys/kid%2F1/revoke`);
@@ -381,6 +376,22 @@ describe('IamRegistrarClient', () => {
       expect(err.transient).toBe(false);
     });
 
+    // A wrong IAM_URL or a proxy answering 2xx must not count as a revocation.
+    it.each([
+      ['an empty 200', () => empty(200)],
+      ['an HTML page', () => new Response('<html>OK</html>', { status: 200 })],
+      ['another JSON body', () => json(200, { ok: true })],
+      ['a 204', () => empty(204)],
+      ['another agent', () => json(200, { ...AGENT, agentId: 'other' })],
+    ])('fails on %s', async (_name, response) => {
+      fetchMock.mockResolvedValueOnce(response());
+      const err = await failure(
+        client.revokeKey(TOKEN, AGENT.agentId, 'k', 'r'),
+      );
+      expect(err.message).toContain('unexpected response');
+      expect(err.transient).toBe(false);
+    });
+
     it('throws on other failures', async () => {
       fetchMock.mockResolvedValueOnce(empty(503));
       const err = await failure(client.revokeKey(TOKEN, 'a', 'k', 'r'));
@@ -398,6 +409,17 @@ describe('IamRegistrarClient', () => {
       expect(sent.url).toBe(`${BASE}/writer-v2-0-0`);
       expect(sent.method).toBe('DELETE');
       expect(sent.body).toBeUndefined();
+    });
+
+    it.each([
+      ['an empty 200', () => empty(200)],
+      ['a 200 with a body', () => json(200, AGENT)],
+      ['a 202', () => empty(202)],
+    ])('fails on %s', async (_name, response) => {
+      fetchMock.mockResolvedValueOnce(response());
+      const err = await failure(client.removeAgent(TOKEN, 'writer-v2-0-0'));
+      expect(err.message).toContain('unexpected response');
+      expect(err.transient).toBe(false);
     });
 
     it("counts iam's 'Agent not found.' as absent", async () => {

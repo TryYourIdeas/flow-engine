@@ -15,6 +15,7 @@ export interface EngineConfig {
   iamClientId: string;
   iamHttpTimeoutMs: number;
   lifecycleMaxAttempts: number;
+  lifecycleRetireMaxAttempts: number;
 }
 
 export class ConfigError extends Error {
@@ -29,6 +30,8 @@ export class ConfigError extends Error {
 
 const DEFAULT_IAM_HTTP_TIMEOUT_MS = 10000;
 const DEFAULT_LIFECYCLE_MAX_ATTEMPTS = 6;
+// About 24 hours of waiting: until a retire job succeeds the keys stay live.
+const DEFAULT_LIFECYCLE_RETIRE_MAX_ATTEMPTS = 150;
 
 function required(env: NodeJS.ProcessEnv, name: string): string {
   const value = env[name]?.trim();
@@ -87,6 +90,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): EngineConfig {
       env,
       'LIFECYCLE_JOB_MAX_ATTEMPTS',
       DEFAULT_LIFECYCLE_MAX_ATTEMPTS,
+    ),
+    lifecycleRetireMaxAttempts: positiveInt(
+      env,
+      'LIFECYCLE_RETIRE_MAX_ATTEMPTS',
+      DEFAULT_LIFECYCLE_RETIRE_MAX_ATTEMPTS,
     ),
   };
 }

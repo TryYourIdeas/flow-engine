@@ -22,6 +22,7 @@ describe('AgentLifecycleService', () => {
     agentKeyMasterSecret: Buffer.alloc(32, 1),
     tenantSecretKey: Buffer.alloc(32, 2),
     lifecycleMaxAttempts: 6,
+    lifecycleRetireMaxAttempts: 150,
   };
   const job: ClaimedJob = {
     id: 'job-1',

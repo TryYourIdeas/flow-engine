@@ -34,6 +34,7 @@ const SECRET_KEY = Buffer.alloc(32, 9);
 const SLUG = 'acme';
 const USER = '22222222-2222-2222-2222-222222222222';
 const MAX_ATTEMPTS = 3;
+const RETIRE_MAX_ATTEMPTS = MAX_ATTEMPTS + 4;
 
 const thumbprint = (x: string) =>
   createHash('sha256')
@@ -207,6 +208,7 @@ describe('AgentLifecycleService against a stub iam', () => {
       agentKeyMasterSecret: MASTER,
       tenantSecretKey: SECRET_KEY,
       lifecycleMaxAttempts: MAX_ATTEMPTS,
+      lifecycleRetireMaxAttempts: RETIRE_MAX_ATTEMPTS,
     };
     const client = new IamRegistrarClient({
       iamUrl: iam.url,
@@ -991,10 +993,22 @@ describe('AgentLifecycleService against a stub iam', () => {
         'retired',
       ]);
 
+      // The publish limit does not end a retire job: its keys are still live.
       iam.reset();
       await skipBackoff();
       await db().execute(
         sql`UPDATE flow_jobs SET attempts = ${MAX_ATTEMPTS - 1}`,
+      );
+      failWith(500, 'POST /fabc12-alpha');
+      expect(await work()).toMatchObject({
+        status: 'pending',
+        attempts: MAX_ATTEMPTS,
+      });
+
+      iam.reset();
+      await skipBackoff();
+      await db().execute(
+        sql`UPDATE flow_jobs SET attempts = ${RETIRE_MAX_ATTEMPTS - 1}`,
       );
       failWith(500, 'POST /fabc12-alpha');
       const last = await work();
@@ -1002,6 +1016,18 @@ describe('AgentLifecycleService against a stub iam', () => {
       expect(last.status).toBe('failed');
       expect((await agentRows())[0]).toMatchObject({ status: 'retiring' });
       expect((await agentRows())[0].error).toContain('500');
+    });
+
+    it('takes over a retire job that passed the publish limit', async () => {
+      await seedVersion(1, 'deprecated');
+      await seedRegistered('alpha');
+      await enqueue('retire', { status: 'running', attempts: MAX_ATTEMPTS });
+      await db().execute(
+        sql`UPDATE flow_jobs SET updated_at = now() - interval '10 minutes'`,
+      );
+
+      expect((await work()).status).toBe('completed');
+      expect((await agentRows())[0].status).toBe('retired');
     });
 
     it('does not count a foreign 404 as revoked', async () => {

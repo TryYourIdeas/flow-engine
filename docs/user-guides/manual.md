@@ -143,7 +143,7 @@ sequenceDiagram
   registered stay registered until Retry finishes or Abandon removes them.
 - **Abandon** (cleanup) uses all attempts. If it still fails, the version stays `publish_failed` with
   `abandoning the publish failed: ...`; fix the cause and abandon again.
-- **Retire** uses all attempts. If it still fails, the job is `failed`, the agents stay `retiring` and their keys stay
+- **Retire** has its own, much higher limit (`LIFECYCLE_RETIRE_MAX_ATTEMPTS`, about 24 hours). If it still fails, the job is `failed`, the agents stay `retiring` and their keys stay
   in `iam`. Nothing queues it again: see "Retire jobs that used up their attempts" in [`../backlog.md`](../backlog.md).
 - **Engine crash or stall**: the job is taken over after 5 minutes without a lease renewal. The attempt was counted when
   the job was taken, so a job that keeps crashing the engine ends as well. The instance that lost the job can no longer

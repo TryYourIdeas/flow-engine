@@ -45,7 +45,10 @@ export function retryDelaySeconds(attempt: number): number {
 
 type LifecycleConfig = Pick<
   EngineConfig,
-  'agentKeyMasterSecret' | 'tenantSecretKey' | 'lifecycleMaxAttempts'
+  | 'agentKeyMasterSecret'
+  | 'tenantSecretKey'
+  | 'lifecycleMaxAttempts'
+  | 'lifecycleRetireMaxAttempts'
 >;
 
 /**
@@ -205,9 +208,10 @@ export class AgentLifecycleService {
     };
 
     try {
-      if (ctx.attempt > this.config.lifecycleMaxAttempts) {
+      const maxAttempts = this.maxAttempts(job.type);
+      if (ctx.attempt > maxAttempts) {
         throw new LifecycleError(
-          `gave up after ${this.config.lifecycleMaxAttempts} attempts${acquired.previousError ? `: ${acquired.previousError}` : ''}`,
+          `gave up after ${maxAttempts} attempts${acquired.previousError ? `: ${acquired.previousError}` : ''}`,
           true,
         );
       }
@@ -656,6 +660,13 @@ export class AgentLifecycleService {
     }
   }
 
+  /** A retire job keeps trying far longer: until it succeeds, keys stay live. */
+  private maxAttempts(type: string): number {
+    return type === 'retire'
+      ? this.config.lifecycleRetireMaxAttempts
+      : this.config.lifecycleMaxAttempts;
+  }
+
   /**
    * Queues the job again, or ends it. A publish also ends on a failure that
    * cannot be repaired by waiting; retire and cleanup use every attempt.
@@ -672,8 +683,9 @@ export class AgentLifecycleService {
       : reason;
     if (!known) this.logError(`lifecycle job ${job.id} failed`, err);
 
+    const maxAttempts = this.maxAttempts(job.type);
     const terminal =
-      attempt >= this.config.lifecycleMaxAttempts ||
+      attempt >= maxAttempts ||
       (job.type === 'publish' && (known?.permanent ?? false));
     const delay = retryDelaySeconds(attempt);
 
@@ -735,7 +747,7 @@ export class AgentLifecycleService {
       await endJob(tx, job.id, 'failed', message);
     });
 
-    const line = `lifecycle job ${terminal ? 'failed' : `will retry in ${delay}s`}: id=${job.id} type=${job.type} schema=${job.schemaName} graphId=${graphId} version=${version} attempt=${attempt}/${this.config.lifecycleMaxAttempts}: ${message}`;
+    const line = `lifecycle job ${terminal ? 'failed' : `will retry in ${delay}s`}: id=${job.id} type=${job.type} schema=${job.schemaName} graphId=${graphId} version=${version} attempt=${attempt}/${maxAttempts}: ${message}`;
     if (terminal) this.logger.error(line);
     else this.logger.warn(line);
   }

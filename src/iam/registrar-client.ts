@@ -169,10 +169,22 @@ export class IamRegistrarClient {
       body: { reason },
       accept404: isIamNotFound(AGENT_NOT_FOUND, KEY_NOT_FOUND),
     });
-    return answer.status === 404 ? 'already' : 'revoked';
+    if (answer.status === 404) return 'already';
+    // iam answers 200 with the agent. Anything else (wrong IAM_URL, a proxy)
+    // proves nothing was revoked.
+    if (
+      answer.status !== 200 ||
+      this.parseAgent('revoke key', answer).agentId !== agentId
+    ) {
+      throw this.unexpected('revoke key', answer.status);
+    }
+    return 'revoked';
   }
 
-  /** 'absent' only on iam's own not-found answer, as for `revokeKey`. */
+  /**
+   * 'removed' only on iam's 204, 'absent' only on iam's own not-found answer,
+   * as for `revokeKey`.
+   */
   async removeAgent(
     token: string,
     agentId: string,
@@ -183,7 +195,11 @@ export class IamRegistrarClient {
       path: [agentId],
       accept404: isIamNotFound(AGENT_NOT_FOUND),
     });
-    return answer.status === 404 ? 'absent' : 'removed';
+    if (answer.status === 404) return 'absent';
+    if (answer.status !== 204) {
+      throw this.unexpected('remove agent', answer.status);
+    }
+    return 'removed';
   }
 
   private async call(token: string, call: IamCall): Promise<IamAnswer> {

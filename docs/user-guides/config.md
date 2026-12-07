@@ -27,7 +27,8 @@ At start it logs the non-secret values (`iamUrl`, `iamClientId`, timeout, attemp
 | Variable | Default | Description |
 |---|---|---|
 | `IAM_HTTP_TIMEOUT_MS` | `10000` | Timeout of each HTTP call to `iam`, in ms (positive integer). |
-| `LIFECYCLE_JOB_MAX_ATTEMPTS` | `6` | Attempts of a `publish`, `retire` or `cleanup` job before it ends `failed` (positive integer). The delay after attempt n is `min(2^n x 30 s, 10 min)`: 60, 120, 240, 480, 600 s with the default, about 25 minutes of waiting in all. |
+| `LIFECYCLE_JOB_MAX_ATTEMPTS` | `6` | Attempts of a `publish` or `cleanup` job before it ends `failed` (positive integer). The delay after attempt n is `min(2^n x 30 s, 10 min)`: 60, 120, 240, 480, 600 s with the default, about 25 minutes of waiting in all. |
+| `LIFECYCLE_RETIRE_MAX_ATTEMPTS` | `150` | Attempts of a `retire` job (positive integer), with the same delays: about 24 hours with the default. Higher than the above because the agents' keys stay valid in `iam` until the job succeeds. |
 | `PORT` | `4000` | HTTP port of `GET /health`. |
 | `NUXT_ADD_DEBUG_LOGS` | off | `true` logs each call to `iam` (method, URL, status; never the token) and the closing of a run's waiting rows. |
 
@@ -89,6 +90,9 @@ at that point.
    WHERE type IN ('publish', 'retire', 'cleanup') AND status IN ('pending', 'running');
    ```
 
+   A `retire` job that keeps failing can stay `pending` for about 24 hours. Fix the cause named in `error` and set its
+   `run_after = NULL` to retry at once. If the rollback cannot wait, continue: the old engine consumes the job and the
+   recovery below queues it again.
 3. Stop every new instance and run the query once more (a run ending meanwhile can queue a `retire` job). If it returns
    rows, start the new engine again and repeat step 2. Then start the old engine.
 4. Keep `home` stopped (or rolled back) until the new engine is back and **every** old instance is stopped.

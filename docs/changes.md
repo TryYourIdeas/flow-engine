@@ -6,6 +6,8 @@ Summary of work done, most recent first.
 
 - `.env.example` no longer suggests `IAM_CLIENT_ID=flow-engine`; it must be `home`'s client id.
 - Test with a fixed agent key and key id, so a change to the derivation cannot pass unnoticed.
+- A `retire` job has its own limit, `LIFECYCLE_RETIRE_MAX_ATTEMPTS` (150, about 24 hours instead of about 25 minutes).
+- A revoke counts only on `200` with that agent's body, and a delete only on `204`; any other `2xx` is an error.
 
 ## 2026-12-07 — Lint cleanup
 

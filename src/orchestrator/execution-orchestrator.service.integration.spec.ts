@@ -39,6 +39,7 @@ describe('ExecutionOrchestratorService', () => {
         agentKeyMasterSecret: Buffer.alloc(32),
         tenantSecretKey: Buffer.alloc(32),
         lifecycleMaxAttempts: 6,
+        lifecycleRetireMaxAttempts: 150,
       },
     );
   const orchestrator = new ExecutionOrchestratorService(
