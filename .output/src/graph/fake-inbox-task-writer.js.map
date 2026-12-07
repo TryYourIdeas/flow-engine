@@ -1,0 +1,1 @@
+{"version":3,"file":"fake-inbox-task-writer.js","sourceRoot":"","sources":["../../../src/graph/fake-inbox-task-writer.ts"],"names":[],"mappings":";;;AAEA,MAAa,mBAAmB;IACrB,KAAK,GAAgB,EAAE,CAAC;IAEjC,UAAU,CAAC,IAAe;QACxB,IAAI,CAAC,KAAK,CAAC,IAAI,CAAC,IAAI,CAAC,CAAC;QACtB,OAAO,OAAO,CAAC,OAAO,EAAE,CAAC;IAC3B,CAAC;CACF;AAPD,kDAOC"}

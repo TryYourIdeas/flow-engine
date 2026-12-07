@@ -1,0 +1,41 @@
+import type { EngineConfig } from '../config/config';
+import type { TenantDbFactory } from '../db/tenantDb';
+import { type IamRegistrarClient } from '../iam/registrar-client';
+import type { ClaimedJob } from '../jobs/job.types';
+import type { TenantRegistryService } from '../tenants/tenant-registry.service';
+export declare function retryDelaySeconds(attempt: number): number;
+type LifecycleConfig = Pick<EngineConfig, 'agentKeyMasterSecret' | 'tenantSecretKey' | 'lifecycleMaxAttempts' | 'lifecycleRetireMaxAttempts'>;
+export declare class AgentLifecycleService {
+    private readonly tenantDbFactory;
+    private readonly tenantRegistry;
+    private readonly iam;
+    private readonly config;
+    private readonly options;
+    private readonly logger;
+    constructor(tenantDbFactory: TenantDbFactory, tenantRegistry: TenantRegistryService, iam: IamRegistrarClient, config: LifecycleConfig, options?: {
+        heartbeatMs?: number;
+    });
+    process(job: ClaimedJob): Promise<void>;
+    private attempt;
+    private publish;
+    private assertStillPublishing;
+    private register;
+    private registerInIam;
+    private forgetRefusedKey;
+    private finalizePublish;
+    private cleanup;
+    private removeFromIam;
+    private retire;
+    private markRetired;
+    private forEachAgent;
+    private maxAttempts;
+    private handleFailure;
+    private queueRetire;
+    private finish;
+    private db;
+    private listAgents;
+    private tenantSlug;
+    private registrarToken;
+    private logError;
+}
+export {};
