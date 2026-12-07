@@ -45,8 +45,8 @@ export class ExecutionOrchestratorService {
 
   /**
    * Claims and fully handles one lifecycle job (publish, retire, cleanup).
-   * Returns false if no tenant had one. An error leaves the job `running`, to
-   * be reclaimed when its lease expires.
+   * Returns false if no tenant had one. The lifecycle service records the
+   * outcome itself; a job it could not record is reclaimed after its lease.
    */
   async processNextLifecycle(): Promise<boolean> {
     const job = await this.claimFromAnyTenant('lifecycle');

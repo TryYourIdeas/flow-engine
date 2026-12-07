@@ -1,4 +1,5 @@
 import { Logger } from '@nestjs/common';
+import type { AgentLifecycleService } from '../agents/agent-lifecycle.service';
 import { ExecutionOrchestratorService } from './execution-orchestrator.service';
 import type { TenantRegistryService } from '../tenants/tenant-registry.service';
 import type { JobClaimService, JobLane } from '../jobs/job-claim.service';
@@ -136,7 +137,7 @@ describe('ExecutionOrchestratorService', () => {
       runner as unknown as WorkerRunnerService,
       publisher as unknown as ProgressPublisherService,
       inbox as unknown as TenantInboxTaskWriter,
-      lifecycle,
+      lifecycle as unknown as AgentLifecycleService,
     );
   });
 

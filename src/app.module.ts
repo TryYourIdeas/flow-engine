@@ -5,7 +5,7 @@ import {
   type OnModuleInit,
 } from '@nestjs/common';
 import { describeCause } from './common/describe-cause';
-import { ENGINE_CONFIG, loadConfig } from './config/config';
+import { ENGINE_CONFIG, loadConfig, type EngineConfig } from './config/config';
 import { createDb } from './db/client';
 import { TenantDbFactory } from './db/tenantDb';
 import { TenantRegistryService } from './tenants/tenant-registry.service';
@@ -15,6 +15,7 @@ import { ProgressPublisherService } from './progress/progress-publisher.service'
 import { TenantInboxTaskWriter } from './graph/tenant-inbox-task-writer';
 import { ExecutionOrchestratorService } from './orchestrator/execution-orchestrator.service';
 import { AgentLifecycleService } from './agents/agent-lifecycle.service';
+import { IamRegistrarClient } from './iam/registrar-client';
 import { HeartbeatService } from './health/heartbeat.service';
 import { HealthController } from './health/health.controller';
 
@@ -50,7 +51,20 @@ const tenantDbFactory = new TenantDbFactory(connectionString);
       provide: TenantInboxTaskWriter,
       useFactory: () => new TenantInboxTaskWriter(tenantDbFactory),
     },
-    AgentLifecycleService,
+    {
+      provide: IamRegistrarClient,
+      useFactory: (config: EngineConfig) => new IamRegistrarClient(config),
+      inject: [ENGINE_CONFIG],
+    },
+    {
+      provide: AgentLifecycleService,
+      useFactory: (
+        registry: TenantRegistryService,
+        iam: IamRegistrarClient,
+        config: EngineConfig,
+      ) => new AgentLifecycleService(tenantDbFactory, registry, iam, config),
+      inject: [TenantRegistryService, IamRegistrarClient, ENGINE_CONFIG],
+    },
     ExecutionOrchestratorService,
     HeartbeatService,
   ],

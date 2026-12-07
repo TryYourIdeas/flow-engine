@@ -4,6 +4,7 @@ import { ExecutionOrchestratorService } from './execution-orchestrator.service';
 import { JobClaimService } from '../jobs/job-claim.service';
 import { WorkerRunnerService } from '../worker/worker-runner.service';
 import { AgentLifecycleService } from '../agents/agent-lifecycle.service';
+import type { IamRegistrarClient } from '../iam/registrar-client';
 import { ProgressPublisherService } from '../progress/progress-publisher.service';
 import { TenantRegistryService } from '../tenants/tenant-registry.service';
 import { TenantInboxTaskWriter } from '../graph/tenant-inbox-task-writer';
@@ -28,13 +29,25 @@ describe('ExecutionOrchestratorService', () => {
   const workerRunnerService = new WorkerRunnerService();
   const progressPublisherService = new ProgressPublisherService(pool);
   const inboxTaskWriter = new TenantInboxTaskWriter(tenantDbFactory);
+  // No test here runs a lifecycle job for real, so iam is never reached.
+  const buildLifecycle = () =>
+    new AgentLifecycleService(
+      tenantDbFactory,
+      tenantRegistry,
+      {} as IamRegistrarClient,
+      {
+        agentKeyMasterSecret: Buffer.alloc(32),
+        tenantSecretKey: Buffer.alloc(32),
+        lifecycleMaxAttempts: 6,
+      },
+    );
   const orchestrator = new ExecutionOrchestratorService(
     tenantRegistry,
     jobClaimService,
     workerRunnerService,
     progressPublisherService,
     inboxTaskWriter,
-    new AgentLifecycleService(),
+    buildLifecycle(),
   );
 
   const schemaA = 'tenant_test_orch_a';
@@ -336,7 +349,7 @@ describe('ExecutionOrchestratorService', () => {
     const iam = new Promise<void>((resolve) => (releaseIam = resolve));
     let reachedIam!: () => void;
     const calledIam = new Promise<void>((resolve) => (reachedIam = resolve));
-    const lifecycle = new AgentLifecycleService();
+    const lifecycle = buildLifecycle();
     jest.spyOn(lifecycle, 'process').mockImplementation(() => {
       reachedIam();
       return iam;
