@@ -2,6 +2,12 @@
 
 Summary of work done, most recent first.
 
+## 2026-12-07 — Lint cleanup
+
+Branch `feat/flow-publish-agents`. `eslint` reported 59 problems, most of them already on `main`; it now reports none.
+Fixed in the code, without disabling or relaxing any rule. The graph interpreter's untyped `any` builder is replaced by
+a small interface for the `StateGraph` methods it uses.
+
 ## 2026-12-06 — Flow publishing: agent keys, `iam` registration and retirement
 
 Branch `feat/flow-publish-agents`, not yet merged or deployed. Depends on `home`'s tenant migration

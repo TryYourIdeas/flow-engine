@@ -2,16 +2,11 @@ import { MemorySaver } from '@langchain/langgraph';
 import { GraphInterpreter } from './graph-interpreter';
 import { FakeLlmProvider } from './fake-llm-provider';
 import type { GraphDefinition } from './graph-definition.types';
-import type {
-  LlmProviderPort,
-  LlmCompletionParams,
-} from './llm-provider.port';
+import type { LlmProviderPort } from './llm-provider.port';
 
 class ThrowingLlmProvider implements LlmProviderPort {
-  async *streamCompletion(
-    _params: LlmCompletionParams,
-  ): AsyncIterable<{ token: string }> {
-    yield { token: 'partial' };
+  async *streamCompletion(): AsyncIterable<{ token: string }> {
+    yield await Promise.resolve({ token: 'partial' });
     throw new Error('provider failed');
   }
 }
@@ -155,7 +150,12 @@ describe('GraphInterpreter', () => {
             prompt: 'Please review and approve',
             assigneeMode: 'launcher',
             fields: [
-              { key: 'approved', label: 'Approved?', type: 'boolean', required: true },
+              {
+                key: 'approved',
+                label: 'Approved?',
+                type: 'boolean',
+                required: true,
+              },
             ],
           },
         },
@@ -188,7 +188,12 @@ describe('GraphInterpreter', () => {
         nodeId: 'form-1',
         prompt: 'Please review and approve',
         fields: [
-          { key: 'approved', label: 'Approved?', type: 'boolean', required: true },
+          {
+            key: 'approved',
+            label: 'Approved?',
+            type: 'boolean',
+            required: true,
+          },
         ],
         assigneeMode: 'launcher',
         assigneeUserId: undefined,
@@ -212,8 +217,11 @@ describe('GraphInterpreter', () => {
     });
     expect(tuple?.checkpoint.channel_values.approved).toBe(true);
   });
-  it('prefills a form node\'s fields with values already in the global state', async () => {
-    const interpreter = new GraphInterpreter(new FakeLlmProvider([]), new MemorySaver());
+  it("prefills a form node's fields with values already in the global state", async () => {
+    const interpreter = new GraphInterpreter(
+      new FakeLlmProvider([]),
+      new MemorySaver(),
+    );
     const definition: GraphDefinition = {
       entryNodeId: 'form-1',
       nodes: [
@@ -224,7 +232,9 @@ describe('GraphInterpreter', () => {
             label: 'First',
             prompt: 'Step 1',
             assigneeMode: 'launcher',
-            fields: [{ key: 'name', label: 'Name', type: 'string', required: true }],
+            fields: [
+              { key: 'name', label: 'Name', type: 'string', required: true },
+            ],
           },
         },
         {
@@ -250,10 +260,17 @@ describe('GraphInterpreter', () => {
       },
     };
 
-    for await (const _ of interpreter.run(definition, 'run-prefill', { kind: 'start', input: 'x' })) {
-      // first form interrupts
+    const firstRun = interpreter.run(definition, 'run-prefill', {
+      kind: 'start',
+      input: 'x',
+    });
+    while (!(await firstRun.next()).done) {
+      // drain: the first form interrupts
     }
-    const events: Array<{ kind: string; fields?: Array<{ key: string; value?: unknown }> }> = [];
+    const events: Array<{
+      kind: string;
+      fields?: Array<{ key: string; value?: unknown }>;
+    }> = [];
     for await (const event of interpreter.run(definition, 'run-prefill', {
       kind: 'resume',
       resumeValues: { name: 'Ada' },
@@ -264,7 +281,13 @@ describe('GraphInterpreter', () => {
     expect(events).toHaveLength(1);
     expect(events[0].kind).toBe('interrupted');
     expect(events[0].fields).toEqual([
-      { key: 'name', label: 'Name', type: 'string', required: true, value: 'Ada' },
+      {
+        key: 'name',
+        label: 'Name',
+        type: 'string',
+        required: true,
+        value: 'Ada',
+      },
       { key: 'age', label: 'Age', type: 'number', required: false },
     ]);
   });

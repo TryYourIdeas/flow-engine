@@ -100,7 +100,11 @@ export class ExecutionOrchestratorService {
 
         if (message.kind === 'error') {
           alreadyResolved = true;
-          await this.jobClaimService.fail(job.schemaName, job.id, message.message);
+          await this.jobClaimService.fail(
+            job.schemaName,
+            job.id,
+            message.message,
+          );
           return;
         }
 
@@ -114,7 +118,11 @@ export class ExecutionOrchestratorService {
             fields: message.fields,
             assigneeUserId: this.resolveAssignee(message, job),
           });
-          await this.jobClaimService.markWaiting(job.schemaName, job.id, job.runId ?? job.id);
+          await this.jobClaimService.markWaiting(
+            job.schemaName,
+            job.id,
+            job.runId ?? job.id,
+          );
           return;
         }
       }
@@ -156,12 +164,24 @@ export class ExecutionOrchestratorService {
     const runId = job.runId ?? job.id;
     if (job.type === 'run') {
       const { definition, input } = job.input as RunJobInput;
-      return { kind: 'start', runId, schemaName: job.schemaName, definition, input };
+      return {
+        kind: 'start',
+        runId,
+        schemaName: job.schemaName,
+        definition,
+        input,
+      };
     }
     if (job.type !== 'resume') {
       throw new Error(`job '${job.id}' of type '${job.type}' is not a run`);
     }
     const { definition, resumeValues } = job.input as ResumeJobInput;
-    return { kind: 'resume', runId, schemaName: job.schemaName, definition, resumeValues };
+    return {
+      kind: 'resume',
+      runId,
+      schemaName: job.schemaName,
+      definition,
+      resumeValues,
+    };
   }
 }

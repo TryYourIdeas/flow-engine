@@ -31,7 +31,7 @@ export class TenantDbFactory {
 
   private evictOldestIfNeeded() {
     if (this.clients.size < TENANT_POOL_CACHE_SIZE) return;
-    const oldest = this.clients.keys().next().value!;
+    const oldest = this.clients.keys().next().value as string;
     const oldestPool = this.pools.get(oldest);
     this.clients.delete(oldest);
     this.pools.delete(oldest);

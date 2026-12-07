@@ -25,4 +25,4 @@ async function bootstrap() {
   logger.log(`NODE_ENV=${process.env.NODE_ENV ?? '(unset)'}`);
   await app.listen(port);
 }
-bootstrap();
+void bootstrap();

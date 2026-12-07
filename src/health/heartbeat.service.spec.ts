@@ -16,7 +16,9 @@ describe('HeartbeatService', () => {
     service.onModuleInit();
     jest.advanceTimersByTime(1000);
 
-    expect(service.getLastHeartbeatAt().getTime()).toBeGreaterThan(initial.getTime());
+    expect(service.getLastHeartbeatAt().getTime()).toBeGreaterThan(
+      initial.getTime(),
+    );
 
     service.onModuleDestroy();
   });
@@ -30,6 +32,8 @@ describe('HeartbeatService', () => {
     service.onModuleDestroy();
     jest.advanceTimersByTime(5000);
 
-    expect(service.getLastHeartbeatAt().getTime()).toBe(afterFirstTick.getTime());
+    expect(service.getLastHeartbeatAt().getTime()).toBe(
+      afterFirstTick.getTime(),
+    );
   });
 });

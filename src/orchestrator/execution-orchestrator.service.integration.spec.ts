@@ -107,7 +107,10 @@ describe('ExecutionOrchestratorService', () => {
     await listener.query(`LISTEN "run:${seeded.id}"`);
     const receivedTokens: string[] = [];
     listener.on('notification', (msg) => {
-      const event = JSON.parse(msg.payload ?? '{}');
+      const event = JSON.parse(msg.payload ?? '{}') as {
+        kind?: string;
+        token: string;
+      };
       if (event.kind === 'token') receivedTokens.push(event.token);
     });
 

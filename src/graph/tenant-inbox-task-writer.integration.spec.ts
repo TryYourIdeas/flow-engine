@@ -30,7 +30,14 @@ describe('TenantInboxTaskWriter', () => {
       runId: '44444444-4444-4444-4444-444444444444',
       nodeId: 'form-1',
       prompt: 'Approve?',
-      fields: [{ key: 'approved', label: 'Approved?', type: 'boolean', required: true }],
+      fields: [
+        {
+          key: 'approved',
+          label: 'Approved?',
+          type: 'boolean',
+          required: true,
+        },
+      ],
       assigneeUserId: '55555555-5555-5555-5555-555555555555',
     });
 

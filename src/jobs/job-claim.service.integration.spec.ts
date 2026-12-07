@@ -63,7 +63,10 @@ describe('JobClaimService', () => {
     await service.markWaiting(schemaName, seeded.id, runId);
 
     const db = tenantDbFactory.getTenantDb(schemaName);
-    const [row] = await db.select().from(flowJobs).where(eq(flowJobs.id, seeded.id));
+    const [row] = await db
+      .select()
+      .from(flowJobs)
+      .where(eq(flowJobs.id, seeded.id));
     expect(row.status).toBe('waiting');
     expect(row.runId).toBe(runId);
   });

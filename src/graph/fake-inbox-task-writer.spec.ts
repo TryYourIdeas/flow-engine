@@ -9,7 +9,14 @@ describe('FakeInboxTaskWriter', () => {
       runId: 'run-1',
       nodeId: 'form-1',
       prompt: 'Approve?',
-      fields: [{ key: 'approved', label: 'Approved?', type: 'boolean', required: true }],
+      fields: [
+        {
+          key: 'approved',
+          label: 'Approved?',
+          type: 'boolean',
+          required: true,
+        },
+      ],
       assigneeUserId: 'user-1',
     });
 
@@ -19,7 +26,14 @@ describe('FakeInboxTaskWriter', () => {
         runId: 'run-1',
         nodeId: 'form-1',
         prompt: 'Approve?',
-        fields: [{ key: 'approved', label: 'Approved?', type: 'boolean', required: true }],
+        fields: [
+          {
+            key: 'approved',
+            label: 'Approved?',
+            type: 'boolean',
+            required: true,
+          },
+        ],
         assigneeUserId: 'user-1',
       },
     ]);

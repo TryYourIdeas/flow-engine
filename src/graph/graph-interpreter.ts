@@ -41,10 +41,25 @@ export interface InterpreterResumeInput {
 
 export type InterpreterInput = InterpreterStartInput | InterpreterResumeInput;
 
+type NodeHandler = (state: Record<string, unknown>) => unknown;
+
 // The graph's shape (which nodes/channels exist) is determined entirely by
-// runtime JSON (GraphDefinition), not known at compile time, so the
-// StateGraph builder chain below is intentionally untyped (`any`) rather
-// than fought into LangGraph JS's generic fluent-builder types.
+// runtime JSON (GraphDefinition), not known at compile time, so LangGraph JS's
+// generic fluent-builder types can't follow it. These two interfaces describe
+// only the part of StateGraph used below.
+interface DynamicGraphBuilder {
+  addNode(id: string, handler: NodeHandler): DynamicGraphBuilder;
+  addEdge(source: string, target: string): DynamicGraphBuilder;
+  compile(options: { checkpointer: BaseCheckpointSaver }): DynamicGraph;
+}
+
+interface DynamicGraph {
+  invoke(
+    input: unknown,
+    config: { configurable: { thread_id: string } },
+  ): Promise<unknown>;
+}
+
 function buildStateAnnotation(fields: StateField[]) {
   const spec: Record<string, unknown> = {
     input: Annotation<string>(),
@@ -63,7 +78,7 @@ function buildNodeHandler(
   node: GraphNode,
   llmProvider: LlmProviderPort,
   events: InterpreterEvent[],
-) {
+): NodeHandler {
   if (node.type === 'llm') {
     return async (state: Record<string, unknown>) => {
       let output = '';
@@ -81,7 +96,7 @@ function buildNodeHandler(
   }
 
   if (node.type === 'form') {
-    return async (state: Record<string, unknown>) => {
+    return (state: Record<string, unknown>) => {
       // Prefill each field with what the global state already holds for it
       // (e.g. values submitted by an earlier form step).
       const fields = node.data.fields.map((field) =>
@@ -123,7 +138,9 @@ export class GraphInterpreter {
 
     const events: InterpreterEvent[] = [];
     const stateAnnotation = buildStateAnnotation(definition.stateSchema.fields);
-    let graph: any = new StateGraph(stateAnnotation);
+    let graph = new StateGraph(
+      stateAnnotation,
+    ) as unknown as DynamicGraphBuilder;
 
     for (const node of definition.nodes) {
       graph = graph.addNode(
