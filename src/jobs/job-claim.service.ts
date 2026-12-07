@@ -23,7 +23,8 @@ export type JobLane = 'runs' | 'lifecycle';
 
 /**
  * A `running` lifecycle job not updated for this long is taken to be abandoned
- * (engine crash) and is claimed again. Its worker must renew it more often.
+ * (engine crash) and is claimed again. Its worker must renew it more often
+ * (see agents/job-lease.ts).
  */
 const LIFECYCLE_LEASE_MINUTES = 5;
 
@@ -124,31 +125,6 @@ export class JobClaimService {
       attempts: row.attempts,
       input: row.input,
     };
-  }
-
-  /** Pushes back the lease expiry of a lifecycle job still being worked on. */
-  async renewLease(schemaName: string, jobId: string): Promise<void> {
-    const db = this.tenantDbFactory.getTenantDb(schemaName);
-    await db.execute(sql`
-      UPDATE flow_jobs SET updated_at = now() WHERE id = ${jobId} AND status = 'running'
-    `);
-  }
-
-  /** Returns a lifecycle job to the queue, to be claimed again from `runAfter`. */
-  async reschedule(
-    schemaName: string,
-    jobId: string,
-    attempts: number,
-    runAfter: Date,
-    error: string,
-  ): Promise<void> {
-    const db = this.tenantDbFactory.getTenantDb(schemaName);
-    await db.execute(sql`
-      UPDATE flow_jobs
-      SET status = 'pending', attempts = ${attempts}, run_after = ${runAfter.toISOString()},
-          error = ${error}, updated_at = now()
-      WHERE id = ${jobId}
-    `);
   }
 
   async complete(schemaName: string, jobId: string): Promise<void> {

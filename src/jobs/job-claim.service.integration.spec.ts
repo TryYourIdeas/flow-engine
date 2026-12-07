@@ -175,54 +175,5 @@ describe('JobClaimService', () => {
         expect(await service.claimNext(schemaName, 'lifecycle')).toBeNull();
       },
     );
-
-    it('renewLease keeps a running job from being reclaimed', async () => {
-      const seeded = await seedFlowJob(tenantDbFactory, schemaName, {
-        type: 'publish',
-        status: 'running',
-        updatedAt: minutesAgo(6),
-      });
-
-      await service.renewLease(schemaName, seeded.id);
-
-      expect(await service.claimNext(schemaName, 'lifecycle')).toBeNull();
-    });
-
-    it('renewLease leaves a job that is no longer running untouched', async () => {
-      const updatedAt = minutesAgo(6);
-      const seeded = await seedFlowJob(tenantDbFactory, schemaName, {
-        type: 'publish',
-        status: 'failed',
-        updatedAt,
-      });
-
-      await service.renewLease(schemaName, seeded.id);
-
-      expect((await readJob(seeded.id)).updatedAt).toEqual(updatedAt);
-    });
-
-    it('reschedule returns the job to pending with attempts, run_after and the error', async () => {
-      const seeded = await seedFlowJob(tenantDbFactory, schemaName, {
-        type: 'publish',
-      });
-      await service.claimNext(schemaName, 'lifecycle');
-      const runAfter = minutesAhead(2);
-
-      await service.reschedule(
-        schemaName,
-        seeded.id,
-        1,
-        runAfter,
-        'iam timeout',
-      );
-
-      expect(await readJob(seeded.id)).toMatchObject({
-        status: 'pending',
-        attempts: 1,
-        runAfter,
-        error: 'iam timeout',
-      });
-      expect(await service.claimNext(schemaName, 'lifecycle')).toBeNull();
-    });
   });
 });

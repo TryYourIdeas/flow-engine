@@ -800,10 +800,12 @@ describe('AgentLifecycleService against a stub iam', () => {
         publicJwk: null,
         registeredAt: null,
       });
+      // No longer claimed to be registered, but still known.
       expect(beta).toMatchObject({
-        status: 'registered',
+        status: 'pending',
         agentId: 'fabc12-beta-v1-0-0',
       });
+      expect(beta.kid).not.toBeNull();
       expect(await versionRow()).toMatchObject({
         status: 'publish_failed',
         publishError: 'agent "beta": boom',
@@ -822,6 +824,78 @@ describe('AgentLifecycleService against a stub iam', () => {
       expect(version.publishError).toContain('beta');
       expect(version.publishError).toContain('500');
     });
+
+    it('stops claiming an agent is registered before asking iam to delete it', async () => {
+      const alpha = await seedRegistered('alpha');
+      let during: unknown;
+      iam.hook = async () => {
+        // What a crash at this point would leave behind.
+        [during] = await agentRows();
+        return undefined;
+      };
+
+      await run('cleanup');
+
+      expect(during).toMatchObject({
+        status: 'pending',
+        agentId: alpha.agentId,
+        kid: alpha.kid,
+      });
+    });
+
+    /** An abandon that gave up, the delete having taken effect or not. */
+    async function failedAbandon(deleted: boolean) {
+      await seedRegistered('alpha');
+      iam.hook = (r) => {
+        if (r.method !== 'DELETE') return undefined;
+        if (deleted) iam.agents.clear();
+        return { status: 502 };
+      };
+      const job = await run('cleanup', MAX_ATTEMPTS - 1);
+      expect(job.status).toBe('failed');
+      iam.hook = () => undefined;
+      iam.requests = [];
+    }
+
+    const outcomes = [
+      ['still in iam', false],
+      ['already deleted, the answer lost', true],
+    ] as const;
+
+    it.each(outcomes)(
+      'lets a retried publish register an agent %s',
+      async (_case, deleted) => {
+        await failedAbandon(deleted);
+        // home's Retry.
+        await db().update(graphVersions).set({ status: 'publishing' });
+
+        const job = await run('publish');
+
+        expect(job.status).toBe('completed');
+        expect(iam.calls()).toEqual(['POST ']);
+        expect(iam.agents.has('fabc12-alpha-v1-0-0')).toBe(true);
+        expect((await agentRows())[0]).toMatchObject({
+          status: 'registered',
+          agentId: 'fabc12-alpha-v1-0-0',
+        });
+        expect((await versionRow()).status).toBe('published');
+      },
+    );
+
+    it.each(outcomes)(
+      'lets a later abandon finish for an agent %s',
+      async (_case, deleted) => {
+        await failedAbandon(deleted);
+
+        const job = await run('cleanup');
+
+        expect(job.status).toBe('completed');
+        expect(iam.calls()).toEqual(['DELETE /fabc12-alpha-v1-0-0']);
+        expect(iam.agents.size).toBe(0);
+        expect(await agentRows()).toEqual([]);
+        expect((await versionRow()).status).toBe('draft');
+      },
+    );
 
     it('reschedules when there is no token to remove agents with', async () => {
       await seedRegistered('alpha');

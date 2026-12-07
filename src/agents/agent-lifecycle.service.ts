@@ -476,13 +476,21 @@ export class AgentLifecycleService {
       (agent) => agent.agentId !== null || agent.kid !== null,
     );
     await this.forEachAgent(ctx, inIam, async (token, agent) => {
+      // Before the call: if the delete takes effect but its answer is lost,
+      // a retried publish must not skip the agent. agent_id and kid stay, so
+      // that it can still be removed or revoked.
+      await ctx.lease.write(async (tx) => {
+        await tx
+          .update(agents)
+          .set({ status: 'pending' })
+          .where(and(eq(agents.id, agent.id), eq(agents.status, 'registered')));
+      });
       await this.removeFromIam(ctx, token, agent);
       // At once, so that a later failure leaves no claim that it exists.
       await ctx.lease.write(async (tx) => {
         await tx
           .update(agents)
           .set({
-            status: sql`CASE WHEN ${agents.status} = 'registered' THEN 'pending' ELSE ${agents.status} END`,
             agentId: null,
             subject: null,
             kid: null,
