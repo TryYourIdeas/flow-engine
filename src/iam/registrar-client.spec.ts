@@ -28,6 +28,35 @@ function json(status: number, body: unknown): Response {
   });
 }
 
+/** The body Nitro sends for iam's `createError({ data: { message } })`. */
+function iamNotFound(message: string): Response {
+  return json(404, {
+    error: true,
+    statusCode: 404,
+    statusMessage: 'Server Error',
+    data: { message },
+  });
+}
+
+// 404s that did not come from iam's own agent routes.
+const FOREIGN_404S: [string, () => Response][] = [
+  ['an empty body', () => empty(404)],
+  [
+    'an HTML page',
+    () => new Response('<html>Not Found</html>', { status: 404 }),
+  ],
+  [
+    "an unmatched route's JSON",
+    () => json(404, { statusCode: 404, message: 'Page not found: /api/x' }),
+  ],
+  ['another message', () => iamNotFound('Client not found.')],
+  [
+    'the message outside data',
+    () => json(404, { message: 'Agent not found.' }),
+  ],
+  ['JSON null', () => json(404, null)],
+];
+
 function empty(status: number): Response {
   return new Response(null, { status });
 }
@@ -335,11 +364,21 @@ describe('IamRegistrarClient', () => {
       expect(sent.body).toEqual({ reason: 'flow version retired' });
     });
 
-    it('counts a 404 as already done', async () => {
-      fetchMock.mockResolvedValueOnce(empty(404));
-      await expect(client.revokeKey(TOKEN, 'a', 'k', 'r')).resolves.toBe(
-        'already',
-      );
+    it.each(['Agent not found.', 'Key not found.'])(
+      "counts iam's 404 '%s' as already done",
+      async (message) => {
+        fetchMock.mockResolvedValueOnce(iamNotFound(message));
+        await expect(client.revokeKey(TOKEN, 'a', 'k', 'r')).resolves.toBe(
+          'already',
+        );
+      },
+    );
+
+    it.each(FOREIGN_404S)('fails on a 404 with %s', async (_name, response) => {
+      fetchMock.mockResolvedValueOnce(response());
+      const err = await failure(client.revokeKey(TOKEN, 'a', 'k', 'r'));
+      expect(err.status).toBe(404);
+      expect(err.transient).toBe(false);
     });
 
     it('throws on other failures', async () => {
@@ -361,9 +400,29 @@ describe('IamRegistrarClient', () => {
       expect(sent.body).toBeUndefined();
     });
 
-    it('counts a 404 as absent', async () => {
-      fetchMock.mockResolvedValueOnce(empty(404));
+    it("counts iam's 'Agent not found.' as absent", async () => {
+      fetchMock.mockResolvedValueOnce(iamNotFound('Agent not found.'));
       await expect(client.removeAgent(TOKEN, 'gone')).resolves.toBe('absent');
+    });
+
+    it.each([
+      ...FOREIGN_404S,
+      ['a key message', () => iamNotFound('Key not found.')],
+    ] as typeof FOREIGN_404S)(
+      'fails on a 404 with %s',
+      async (_name, response) => {
+        fetchMock.mockResolvedValueOnce(response());
+        const err = await failure(client.removeAgent(TOKEN, 'gone'));
+        expect(err.status).toBe(404);
+        expect(err.transient).toBe(false);
+      },
+    );
+
+    it('keeps the token out of the error for a 404 that echoes it', async () => {
+      fetchMock.mockResolvedValueOnce(iamNotFound(`no route for ${TOKEN}`));
+      const err = await failure(client.removeAgent(TOKEN, 'gone'));
+      expect(err.message).not.toContain(TOKEN);
+      expect(logged.join('\n')).not.toContain(TOKEN);
     });
 
     it('throws on other failures', async () => {

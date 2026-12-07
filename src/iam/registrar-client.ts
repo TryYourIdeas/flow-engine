@@ -10,6 +10,9 @@ import type { AgentKey } from '../crypto/agent-keys';
  */
 
 const MAX_REASON_LENGTH = 300;
+// The `data.message` of iam's own 404s (server/utils/agentApi.ts in iam).
+const AGENT_NOT_FOUND = 'Agent not found.';
+const KEY_NOT_FOUND = 'Key not found.';
 // Visible ASCII only: anything else is not a legal bearer header value.
 const HEADER_SAFE_TOKEN = /^[\x21-\x7e]+$/;
 
@@ -55,13 +58,29 @@ interface IamCall {
   /** Path segments after `/agents`; each one is URL-encoded. */
   path: string[];
   body?: unknown;
-  /** Hand a 404 back to the caller instead of throwing. */
-  accept404?: boolean;
+  /** Which 404 to hand back to the caller instead of throwing. */
+  accept404?: (text: string) => boolean;
 }
 
 interface IamAnswer {
   status: number;
   text: string;
+}
+
+/** The `data.message` of an h3 error body, or null for any other body. */
+function dataMessage(text: string): string | null {
+  try {
+    const message = (
+      JSON.parse(text) as { data?: { message?: unknown } } | null
+    )?.data?.message;
+    return typeof message === 'string' ? message : null;
+  } catch {
+    return null;
+  }
+}
+
+function isIamNotFound(...messages: string[]): (text: string) => boolean {
+  return (text) => messages.includes(dataMessage(text) ?? '');
 }
 
 export class IamRegistrarClient {
@@ -114,7 +133,7 @@ export class IamRegistrarClient {
       operation: 'get agent',
       method: 'GET',
       path: [agentId],
-      accept404: true,
+      accept404: () => true,
     });
     return answer.status === 404 ? null : this.parseAgent('get agent', answer);
   }
@@ -134,7 +153,8 @@ export class IamRegistrarClient {
 
   /**
    * iam answers 200 also for a key that was already revoked; 'already' means
-   * iam no longer knows the agent or the key (404).
+   * iam itself said it does not know the agent or the key. Any other 404
+   * (proxy, wrong path) is an error: the key may still be live.
    */
   async revokeKey(
     token: string,
@@ -147,11 +167,12 @@ export class IamRegistrarClient {
       method: 'POST',
       path: [agentId, 'keys', kid, 'revoke'],
       body: { reason },
-      accept404: true,
+      accept404: isIamNotFound(AGENT_NOT_FOUND, KEY_NOT_FOUND),
     });
     return answer.status === 404 ? 'already' : 'revoked';
   }
 
+  /** 'absent' only on iam's own not-found answer, as for `revokeKey`. */
   async removeAgent(
     token: string,
     agentId: string,
@@ -160,7 +181,7 @@ export class IamRegistrarClient {
       operation: 'remove agent',
       method: 'DELETE',
       path: [agentId],
-      accept404: true,
+      accept404: isIamNotFound(AGENT_NOT_FOUND),
     });
     return answer.status === 404 ? 'absent' : 'removed';
   }
@@ -205,7 +226,9 @@ export class IamRegistrarClient {
 
     this.debug(`${operation}: ${method} ${url} answered ${status}`);
     const ok = status >= 200 && status < 300;
-    if (ok || (status === 404 && call.accept404)) return { status, text };
+    if (ok || (status === 404 && call.accept404?.(text))) {
+      return { status, text };
+    }
 
     const reason = this.reasonFrom(text, token);
     throw this.fail(
@@ -230,14 +253,8 @@ export class IamRegistrarClient {
 
   /** The `data.message` of an iam error body, redacted and bounded. */
   private reasonFrom(text: string, token: string): string {
-    let message: unknown;
-    try {
-      message = (JSON.parse(text) as { data?: { message?: unknown } } | null)
-        ?.data?.message;
-    } catch {
-      return '';
-    }
-    if (typeof message !== 'string') return '';
+    const message = dataMessage(text);
+    if (message === null) return '';
     return (
       message
         .replaceAll(token, '[redacted]')
