@@ -4,7 +4,12 @@
  * password, and `iam`, `home` and flow-engine with an environment built from
  * scratch (nothing is inherited from the shell or taken from a .env file).
  */
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import {
+  spawn,
+  spawnSync,
+  type ChildProcess,
+  type SpawnSyncReturns,
+} from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as http from 'node:http';
@@ -233,8 +238,26 @@ export interface Database {
   remove: () => void;
 }
 
+/**
+ * The loopback port Docker published. Anything else is an error: with no port,
+ * `pg` would fall back to 5432, and so to whatever server listens there.
+ */
+function publishedPort(result: SpawnSyncReturns<string>): number {
+  const found = /^127\.0\.0\.1:(\d+)$/.exec((result.stdout ?? '').trim());
+  const port = Number(found?.[1]);
+  if (result.status !== 0 || !(port >= 1 && port <= 65535)) {
+    throw new Error(
+      `docker port gave no loopback port (exit ${result.status}): ${result.stdout} ${result.stderr}`,
+    );
+  }
+  return port;
+}
+
 /** A Postgres container of this run only, on a free loopback port. */
-export async function startPostgres(workspace: Workspace): Promise<Database> {
+export async function startPostgres(
+  workspace: Workspace,
+  readyTimeoutMs = 60_000,
+): Promise<Database> {
   const name = `flow-e2e-${randomBytes(4).toString('hex')}`;
   const password = workspace.secret(18);
   const docker = (args: string[]) =>
@@ -242,43 +265,52 @@ export async function startPostgres(workspace: Workspace): Promise<Database> {
       encoding: 'utf8',
       env: { ...process.env, POSTGRES_PASSWORD: password },
     });
-  const started = docker([
-    'run',
-    '-d',
-    '--rm',
-    '--name',
-    name,
-    '-e',
-    'POSTGRES_PASSWORD',
-    '-p',
-    '127.0.0.1::5432',
-    POSTGRES_IMAGE,
-  ]);
-  if (started.status !== 0) throw new Error(`docker run: ${started.stderr}`);
   const remove = () => {
     docker(['rm', '-f', '-v', name]);
   };
-  const port = docker(['port', name, '5432/tcp'])
-    .stdout.trim()
-    .split(':')
-    .pop();
-  const url = (database: string) =>
-    `postgres://postgres:${password}@127.0.0.1:${port}/${database}`;
-  const connect = async (database: string, searchPath?: string) => {
-    const client = new Client({
-      connectionString: url(database),
-      ...(searchPath ? { options: `-c search_path=${searchPath},public` } : {}),
-    });
-    client.on('error', () => {});
-    await client.connect();
-    return client;
-  };
-  await until('postgres', async () => {
-    const client = await connect('postgres');
-    await client.end();
-    return true;
-  });
-  return { url, connect, remove };
+  // The caller gets `remove` only on success, so every failure removes here.
+  try {
+    const started = docker([
+      'run',
+      '-d',
+      '--rm',
+      '--name',
+      name,
+      '-e',
+      'POSTGRES_PASSWORD',
+      '-p',
+      '127.0.0.1::5432',
+      POSTGRES_IMAGE,
+    ]);
+    if (started.status !== 0) throw new Error(`docker run: ${started.stderr}`);
+    const port = publishedPort(docker(['port', name, '5432/tcp']));
+    const url = (database: string) =>
+      `postgres://postgres:${password}@127.0.0.1:${port}/${database}`;
+    const connect = async (database: string, searchPath?: string) => {
+      const client = new Client({
+        connectionString: url(database),
+        ...(searchPath
+          ? { options: `-c search_path=${searchPath},public` }
+          : {}),
+      });
+      client.on('error', () => {});
+      await client.connect();
+      return client;
+    };
+    await until(
+      'postgres',
+      async () => {
+        const client = await connect('postgres');
+        await client.end();
+        return true;
+      },
+      readyTimeoutMs,
+    );
+    return { url, connect, remove };
+  } catch (err) {
+    remove();
+    throw err;
+  }
 }
 
 export function killEverything(): void {

@@ -17,6 +17,9 @@ It takes about two minutes, one of them the real retry backoff of a failed publi
   `nuxt dev` writes their ignored `.nuxt` and `.data` directories, so stop your own dev servers of
   those projects first.
 
+`npx jest --config ./test/jest-e2e.json --testPathPatterns harness-postgres` checks, with a stand-in
+`docker`, that the harness removes its container and connects nowhere when the container cannot be used.
+
 ## What the harness does
 
 - Starts a Postgres container of its own (`flow-e2e-<random>`, random password, free loopback port)
