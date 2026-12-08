@@ -135,8 +135,8 @@ A bad or missing setting ends the process with exit code 78, naming the variable
   - if capping `max_tokens` leaves the budget at or above it, the budget becomes `max_tokens` minus 1024, but never
     below 1024, with a warning. If even 1024 does not fit, the step fails (`MODEL_REQUEST_INVALID`) without a request;
   - which choices a model accepts is the model's matter. A refused combination is `MODEL_REQUEST_INVALID`.
-- Redirects are refused. The SDK withholds the key from a redirect target, but the prompt and messages would still be
-  sent there.
+- The key is sent as `x-api-key`, as `home` sends it, so a gateway treats both alike.
+- Redirects are refused: the key, prompt and messages would otherwise be sent to the redirect target.
 - The check is on the form of the URL. Blocking internal addresses is the launcher's network rules (phase 4).
 
 ### 5.3 Endpoints and protocol

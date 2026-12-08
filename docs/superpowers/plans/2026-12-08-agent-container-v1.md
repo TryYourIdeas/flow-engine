@@ -39,7 +39,8 @@
 - If the executor throws, the SDK copies the error message into the task status. The executor must never throw.
 - The SDK logs through `console`.
 - Incoming parts arrive as `{ content: { $case: 'text' | 'data' | 'raw' | 'url', value } }`; roles and states are numeric enums.
-- The Anthropic client follows redirects: it withholds `x-api-key` from another origin but forwards the body, prompt included (plain `fetch` would forward the key too). With `redirect: 'error'` a redirect surfaces as `APIConnectionError`, cause `unexpected redirect`, after 3 attempts.
+- The 1.x Anthropic SDK sends an API key as `Authorization: Bearer`; `home` (0.110) sends `x-api-key`. The client sets `x-api-key` and removes `authorization`.
+- The client follows redirects, and `fetch` forwards `x-api-key` and the body to the other host. With `redirect: 'error'` a redirect surfaces as `APIConnectionError`, cause `unexpected redirect`, after 3 attempts.
 - A stream `error` event surfaces as `APIError` with no status and `type` set.
 - The client reads `ANTHROPIC_CUSTOM_HEADERS`, `ANTHROPIC_LOG`, `ANTHROPIC_OPEN_TELEMETRY*` and credential profiles from the environment.
 - `DefaultRequestHandler`, `InMemoryTaskStore`, `AgentEvent`, `AgentExecutor`, `RequestContext`, `ExecutionEventBus` come from `@a2a-js/sdk/server`; `jsonRpcHandler` and `UserBuilder` from `@a2a-js/sdk/server/express`; errors from `@a2a-js/sdk/errors`; `AgentCard`, `Message`, `Role`, `TaskState` from `@a2a-js/sdk`.
@@ -291,7 +292,7 @@ export function probeModel(client: Anthropic, model: string, log: Logger, timeou
   Promise<{ state: 'ready' | 'auth_failed'; maxOutputTokens: number | null }>
 ```
 
-`createClient` passes `apiKey`, `authToken: null`, `baseURL`, `logLevel: 'off'`, `fetchOptions: { redirect: 'error' }`. `probeModel` calls `client.models.retrieve` with `maxRetries: 0`, default `timeoutMs` 5000.
+`createClient` passes `apiKey`, `authToken: null`, `defaultHeaders: { 'x-api-key': apiKey, authorization: null }`, `baseURL`, `logLevel: 'off'`, `fetchOptions: { redirect: 'error' }`. `probeModel` calls `client.models.retrieve` with `maxRetries: 0`, default `timeoutMs` 5000.
 
 Node's `fetch` does not trust the test CA from inside a running test process, so in-process tests pass `options.fetch` built on an undici dispatcher with that CA (`undici` as a dev dependency). Spawned processes (Tasks 8 to 10) use `NODE_EXTRA_CA_CERTS`.
 
