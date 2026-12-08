@@ -1,6 +1,6 @@
 # Agent container v1 — design
 
-**Date:** 2026-12-07, revised 2026-12-08 after review. **Status:** awaiting approval. **Branch:** `feat/agent-container-v1`.
+**Date:** 2026-12-07, revised 2026-12-08 after review. **Status:** approved 2026-12-08. **Branch:** `feat/agent-container-v1`.
 
 Items marked **(my call)** were filled in while writing and were not discussed. Check those first.
 
@@ -347,9 +347,9 @@ Recorded so that this contract has an owner on both sides.
 - Publishing requires the publisher to have access to that configuration, and records its base URL and model.
 - LLM configurations gain an optional maximum output size.
 - The Agent node gains thinking options: mode, token budget and effort, all optional.
-- **Needed first:** changing a configuration's base URL must require the key again. Today the stored key is kept, so
-  anyone allowed to edit the configuration can send it to their own server.
-- Configuration URLs should require `https`.
+- Done 2026-12-08 (`home` PR #66): changing a configuration's base URL requires the key again, and the URL must be
+  `https`. Configurations saved earlier with `http` URLs still exist.
+- Publishing rejects a flow that declares a state field named `messages` with a type other than `messages`.
 - The Agent node requires a system prompt and version, from `agent_prompts`. Both are optional today. This is the AI OS
   table, so these prompts are edited in the AI OS screens and share one name space. An edit makes a new version, so a
   published flow keeps the one it pinned.
@@ -376,7 +376,7 @@ Recorded so that this contract has an owner on both sides.
   - the run records the hash of the filled-in prompt as well as the published one **(my call)**.
 - Omits `ANTHROPIC_BASE_URL` when the configuration has none.
 - Stores each step's transcript with the run, for later evaluation, and decides who may read it and for how long.
-- Keeps the conversation as a message list in flow state (key `messages` **(my call)**). Each entry has its author and
+- Keeps the conversation as a message list in flow state, in the reserved field `messages`; publishing rejects any other use of that name. Each entry has its author and
   full content blocks, including thinking and tool calls. The run's input is the first entry; each completed agent output and each human response is appended, as is
   each question an agent asks **(my call)**.
 - Calls an agent with the latest entry as the A2A message and the earlier ones as history. Entries written by the same
