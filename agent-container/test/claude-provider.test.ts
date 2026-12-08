@@ -210,6 +210,23 @@ describe('continuation', () => {
     expect(result.messages[0]!.content).toEqual([thought('')])
   })
 
+  // "Continue exactly where you stopped." after only thinking is refused by the real API as reasoning extraction.
+  const answerNow = { type: 'text', text: 'Your reply was cut off by the output limit. Carry on with the task and give the rest of your answer.' }
+
+  it('asks for the answer, not to continue, when only thinking is sent back', async () => {
+    fake.script(message('max_tokens', thought()), say('done'))
+    const { result } = await run({ thinking: 'adaptive' })
+    expect(body(1).messages.at(-1).content).toEqual([answerNow])
+    expect(result.messages[1]).toEqual({ role: 'user', content: [answerNow] })
+  })
+
+  it('chooses the words by the response just cut off, not by earlier ones', async () => {
+    fake.script(message('max_tokens', text('one ')), message('max_tokens', thought()), say('two'))
+    await run({ thinking: 'adaptive' })
+    expect(body(1).messages.at(-1).content).toEqual([goOn])
+    expect(body(2).messages.at(-1).content).toEqual([answerNow])
+  })
+
   it('stops after the allowed continuations', async () => {
     fake.script(message('max_tokens', text('a')), message('max_tokens', text('b')), message('max_tokens', text('c')))
     expect((await run()).result.outcome).toEqual({ kind: 'failed', code: 'OUTPUT_TRUNCATED' })
@@ -370,6 +387,40 @@ describe('values the endpoint chooses never carry text into the logs', () => {
     await run()
     expect(logged()).not.toContain('KEY-123')
     expect(logged()).not.toContain('LEAK')
+  })
+})
+
+describe('a refusal', () => {
+  const refusal = (category: string | null): Script => ({
+    kind: 'message', blocks: [], stopReason: 'refusal', stopDetails: { type: 'refusal', category, explanation: 'LEAK explanation' },
+  })
+
+  it.each(['cyber', 'bio', 'frontier_llm', 'reasoning_extraction', 'general_harms'])('logs the category %s, and not the explanation', async (category) => {
+    fake.script(refusal(category))
+    const { result } = await run()
+    expect(result.outcome).toEqual({ kind: 'declined', reason: 'The model declined this request.' })
+    expect(lines.join('')).toContain(`"category":"${category}"`)
+    expect(lines.join('')).not.toContain('LEAK')
+  })
+
+  it('logs an unknown category as other', async () => {
+    fake.script(refusal('LEAK KEY-123'))
+    await run()
+    expect(lines.join('')).toContain('"category":"other"')
+    expect(lines.join('')).not.toContain('LEAK')
+  })
+
+  it('without a category is still logged', async () => {
+    fake.script(refusal(null))
+    await run()
+    expect(lines.join('')).toContain('the model refused')
+    expect(lines.join('')).not.toContain('"category"')
+  })
+
+  it('says whether it answered a continuation', async () => {
+    fake.script(message('max_tokens', text('a ')), refusal('cyber'))
+    await run()
+    expect(lines.join('')).toContain('"continuations":1')
   })
 })
 

@@ -52,5 +52,6 @@ either is upgraded; each is pinned by a test.
 - Cause (`claude-haiku-5-5`, 10 requests): "Continue exactly where you stopped." after a thinking-only turn reads as
   asking for the reasoning to be written out. `stop_details.category` is `reasoning_extraction`, with no content and no
   output tokens. Wording that asks for the answer instead is not refused. After cut-off text the same words are fine.
-- Record `stop_details.category` when investigating a refusal; `stop_reason` alone does not say why.
+- The agent logs `the model refused` with `category` and `continuations`; `stop_reason` alone does not say why.
+  `continuations` above 0 means a continuation was refused, so suspect our own wording first.
 

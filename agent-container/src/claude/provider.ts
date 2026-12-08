@@ -4,12 +4,14 @@ import type { Config } from '../config.js'
 import type { Logger } from '../log.js'
 import { DECLINE_REQUEST, REQUEST_INPUT } from '../tools.js'
 import type { Block, ModelProvider, Outcome, StepResult, ToolUseBlock, Turn } from '../types.js'
-import { beforeTrailingThinking } from '../conversation.js'
-import { errorFacts, loggableRequestId, loggableStopReason, probeModel } from './client.js'
+import { beforeTrailingThinking, isThinking } from '../conversation.js'
+import { errorFacts, loggableRefusalCategory, loggableRequestId, loggableStopReason, probeModel } from './client.js'
 import { causeCode, errorCode } from './errors.js'
 
 const NOT_RUN = 'This tool call did not run.'
 const CONTINUE = 'Continue exactly where you stopped.'
+// After only thinking, CONTINUE reads as asking for the reasoning to be written out, which the API refuses.
+const CONTINUE_AFTER_THINKING = 'Your reply was cut off by the output limit. Carry on with the task and give the rest of your answer.'
 const MIN_BUDGET = 1024
 
 const question = z.string().trim().min(1)
@@ -224,6 +226,11 @@ export function createClaudeProvider(config: Config, client: Anthropic, log: Log
           if (outcome.kind === 'failed') {
             log.error('unusable model response', { code: outcome.code, ...facts })
           }
+          if (response.stop_reason === 'refusal') {
+            // The category only: the explanation is free text from the endpoint.
+            const category = loggableRefusalCategory(response.stop_details?.category)
+            log.warn('the model refused', { model: config.model, category, continuations, ...facts })
+          }
           return end(outcome)
         }
 
@@ -237,7 +244,7 @@ export function createClaudeProvider(config: Config, client: Anthropic, log: Log
           ...kept
             .filter((block): block is ToolUseBlock => block.type === 'tool_use')
             .map((call): Block => ({ type: 'tool_result', tool_use_id: call.id, content: NOT_RUN, is_error: true })),
-          { type: 'text', text: CONTINUE },
+          { type: 'text', text: kept.every(isThinking) ? CONTINUE_AFTER_THINKING : CONTINUE },
         ]
         if (beforeTrailingThinking(kept).length < kept.length) trailing = messages.length
         messages.push({ role: 'assistant', content: kept }, { role: 'user', content: reply })

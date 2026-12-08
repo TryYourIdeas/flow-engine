@@ -336,20 +336,14 @@ only when `../home` has it; otherwise it is skipped. Run it where both checkouts
 
 **Consequence of not having it:** Only Claude-compatible endpoints work; history and transcripts use its block format.
 
-## Agent container: a continuation after cut-off thinking is refused
+## Agent container: the real-API check passes a refused continuation
 
-**Description:** When a response is cut off while still thinking, the follow-up "Continue exactly where you stopped." is
-refused with `stop_details.category: reasoning_extraction`, so the step ends as rejected. Reproduced on
-`claude-haiku-5-5` on 2026-12-08: 3 of 3 refused, and 3 of 3 answered with "Your reply was cut off by the output limit
-before you answered. Carry on with the task and give your answer." Seen once on `claude-sonnet-5-5` too. A reply cut off
-in its text continued correctly with the current wording (2 of 2), so only the thinking-only case needs other wording.
-Fix: in `src/claude/provider.ts`, choose the wording by what is sent back; also log the refusal category, from a list of
-known values ([learnings](learnings/agent-container.md)).
+**Description:** `scripts/verdict.ts` reports `PASS` when a cut-off response sent back is answered at all, including with
+`stop_reason: refusal`. It did so for the refusal found on 2026-12-08. Report a refusal as a failure, with its category.
 
-**Value:** A long-thinking step is not rejected for having hit the token limit.
+**Value:** The check catches wording the API refuses.
 
-**Consequence of not having it:** Such a step ends `REJECTED` with "The model declined this request.", which is
-misleading and is not retried.
+**Consequence of not having it:** Such a defect is found only by reading the stop reasons in the output.
 
 ## Agent container: finish the real-API check
 

@@ -28,10 +28,13 @@ const ERROR_TYPES = [
 ]
 const STOP_REASONS = ['end_turn', 'max_tokens', 'model_context_window_exceeded', 'pause_turn', 'refusal', 'stop_sequence', 'tool_use']
 
+const REFUSAL_CATEGORIES = ['bio', 'cyber', 'frontier_llm', 'general_harms', 'reasoning_extraction']
+
 const known = (values: string[], value: string | null | undefined) =>
   value === null || value === undefined ? undefined : values.includes(value) ? value : 'other'
 
 export const loggableStopReason = (value: string | null | undefined) => known(STOP_REASONS, value)
+export const loggableRefusalCategory = (value: string | null | undefined) => known(REFUSAL_CATEGORIES, value)
 
 /** A short identifier that does not hold the key; otherwise nothing. */
 export const loggableRequestId = (value: string | null | undefined, apiKey: string | null) =>

@@ -289,8 +289,10 @@ accepted back. Whether it accepts a turn that ends in thinking is not documented
 if that request is refused as invalid (400), it is sent once more without the trailing thinking.
 Checked 2026-12-08 on `claude-sonnet-5-5`: a cut-off turn holding only thinking, thinking and text, or thinking and a
 tool call was accepted back.
-Known defect: after a turn of only thinking, the continuation request is refused as `reasoning_extraction`
-([backlog](../../backlog.md)).
+The words asking to continue depend on what is sent back. After text or a tool call: "Continue exactly where you
+stopped." After only thinking, those words are refused as `reasoning_extraction`, so the agent asks it to carry on with
+the task and give the rest of its answer. A refusal is logged with its category (known values only, never the
+explanation).
 
 ### 5.7 Places to plug in phase 4
 
