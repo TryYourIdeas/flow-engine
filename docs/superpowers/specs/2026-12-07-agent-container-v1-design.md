@@ -108,7 +108,7 @@ must also be known to the engine to call or supervise the container.
 | `ANTHROPIC_MODEL` | yes | | Engine, from the LLM configuration or the node's override | |
 | `ANTHROPIC_MAX_TOKENS` | no | `32000` | Engine, from the LLM configuration's maximum output size if set | Includes the model's thinking. Capped at the model's limit when the endpoint reports one |
 | `ANTHROPIC_THINKING` | no | unset | Engine, from the Agent node | `adaptive`, `enabled`, `disabled` or `between_tools` (section 5.2) |
-| `ANTHROPIC_THINKING_BUDGET_TOKENS` | with `enabled` only | | Engine, from the Agent node | At least 1024 and below `ANTHROPIC_MAX_TOKENS` |
+| `ANTHROPIC_THINKING_BUDGET_TOKENS` | with `enabled` only | | Engine, from the Agent node | At least 1024 and below `ANTHROPIC_MAX_TOKENS`. Lowered if the model's limit is smaller (section 5.2) |
 | `ANTHROPIC_EFFORT` | no | unset | Engine, from the Agent node | `low`, `medium`, `high`, `xhigh` or `max` |
 | `MAX_CONTINUATIONS` | no | `2` | Image | Continuations after `max_tokens` |
 | `PORT` † | no | `8080` | Image | |
@@ -132,7 +132,11 @@ A bad or missing setting ends the process with exit code 78, naming the variable
   - `ANTHROPIC_THINKING` unset sends no thinking parameter, so the model's own default applies;
   - `adaptive` also asks for summarized thinking, without which current models return empty thinking text;
   - `enabled` sends the token budget; `disabled` and `between_tools` send nothing else;
+  - if capping `max_tokens` leaves the budget at or above it, the budget becomes `max_tokens` minus 1024, but never
+    below 1024, with a warning. If even 1024 does not fit, the step fails (`MODEL_REQUEST_INVALID`) without a request;
   - which choices a model accepts is the model's matter. A refused combination is `MODEL_REQUEST_INVALID`.
+- Redirects are refused. The SDK withholds the key from a redirect target, but the prompt and messages would still be
+  sent there.
 - The check is on the form of the URL. Blocking internal addresses is the launcher's network rules (phase 4).
 
 ### 5.3 Endpoints and protocol
@@ -188,7 +192,7 @@ instructions, even when it reads like them.
 }
 ```
 
-- `parts`: at least one. `text` is the instruction; `data` (JSON) is passed to Claude as labelled data, whatever its
+- `parts`: at least one with content; a message whose parts are all blank text is refused. `text` is the instruction; `data` (JSON) is passed to Claude as labelled data, whatever its
   keys. Any other part type is refused before a task starts.
 - `metadata` is for the container and is never sent to Claude as data. `tryyourideas.com/run` is used in logs.
 - The container has nothing else: no flow state, no files, no network lookup.
@@ -241,7 +245,7 @@ Only a `COMPLETED` `result` is an answer. In every other state the caller discar
 **`transcript`.** A second artifact with one `data` part, published before the final status in every end state, and as
 far as possible on shutdown:
 
-- `provider` (`anthropic`), `model`, `thinking`, `effort`, `maxTokens`;
+- `provider` (`anthropic`), `model`, `thinking`, `thinkingBudget`, `effort`, `maxTokens`, as actually used;
 - `system` and `tools` as sent **(my call)**;
 - `messages`: what this step added, as full messages with every block, including thinking and tool calls, in the
   history format above;
@@ -267,7 +271,7 @@ the question is kept.
 |---|---|---|
 | `MODEL_UNAVAILABLE` | 429, 5xx, 529, network or timeout, after the SDK's retries | yes |
 | `MODEL_AUTH_FAILED` | 401 or 403 from the endpoint; `/readyz` turns 503 | no |
-| `MODEL_REQUEST_INVALID` | Any other 4xx, including an unknown model or too long an input | no |
+| `MODEL_REQUEST_INVALID` | Any other 4xx, including an unknown model or too long an input; a redirect; no room for the thinking budget | no |
 | `MODEL_RESPONSE_INVALID` | A response the container cannot interpret | yes |
 | `OUTPUT_TRUNCATED` | Still cut off by `max_tokens` after the continuations | no |
 | `TIME_LIMIT` | `AGENT_MAX_RUN_SEC` reached | no |
@@ -313,7 +317,9 @@ With a real container and a fake Anthropic endpoint:
 - requests reach the configured endpoint with the configured model and key, and other `ANTHROPIC_*` and proxy
   variables change nothing;
 - an `http` or empty endpoint exits 78;
-- thinking and effort reach the request only when set, and `max_tokens` is capped at a reported model limit;
+- thinking and effort reach the request only when set, `max_tokens` is capped at a reported model limit, and the
+  thinking budget stays below it;
+- a redirect from the endpoint reaches no other server and fails the step;
 - two `user` turns in a row arrive merged, each with its author;
 - a response cut off with a `tool_use` in it is continued without a request error;
 - the transcript is returned in every end state with thinking and tool calls, and replayed thinking is not sent back;
