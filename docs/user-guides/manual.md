@@ -159,3 +159,22 @@ versions retirement happens when a newer version is published with no run in pro
 `lifecycle job claimed`, `agent registered`, `version published`, `publish abandoned`, `agents retired`,
 `lifecycle job will retry in <n>s` (warn) and `lifecycle job failed` (error) carry the job id, tenant schema, graph id,
 version and attempt. The job's `error` column and the version's `publish_error` hold the same reason.
+
+## Running an agent container by hand
+
+See [`agent-container/README.md`](../../agent-container/README.md) for building, running and calling it.
+
+```mermaid
+sequenceDiagram
+    participant C as Caller (flow-engine, later)
+    participant A as Agent container
+    participant M as Model endpoint
+    C->>A: start with settings and three files
+    A->>M: ask about the model
+    C->>A: GET /readyz until 200
+    C->>A: SendStreamingMessage (run secret)
+    A->>M: Messages request (prompt, turns)
+    M-->>A: stream
+    A-->>C: result chunks, transcript, final state
+    Note over A: exits after the idle timeout
+```

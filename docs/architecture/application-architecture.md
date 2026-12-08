@@ -1,5 +1,17 @@
 # Application Architecture
 
+## Agent container
+
+`agent-container/` is a separate program, not part of the engine process; nothing starts it yet.
+
+```mermaid
+flowchart LR
+    Caller["Caller (flow-engine, phase 4)"] -- "A2A + run secret" --> Server["server: auth, card, health"]
+    Server --> Gate["OneTaskHandler"] --> Exec["StepExecutor"]
+    Exec --> Conv["conversation + prompt"]
+    Exec --> Provider["Claude provider"] -- "Messages API" --> Endpoint["Model endpoint"]
+```
+
 ## Component overview
 
 ```mermaid

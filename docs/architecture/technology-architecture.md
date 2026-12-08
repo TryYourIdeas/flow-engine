@@ -42,3 +42,9 @@ dependency. See [`user-guides/config.md`](../user-guides/config.md) and
 - **Dev** — `npm run start:dev` (watch mode) against the compose Postgres container.
 - No test, staging, or production deployment tooling (Dockerfile, CI config, deploy script)
   exists in this repository yet.
+
+## Agent container
+
+A second deployable, built from `agent-container/` alone: Node 24 (`node:24-slim`, pinned by digest), TypeScript,
+Express 5, `@a2a-js/sdk`, `@anthropic-ai/sdk`, zod, vitest. Runs non-root with a read-only filesystem, one container per
+agent step, no database. No deployment tooling yet.

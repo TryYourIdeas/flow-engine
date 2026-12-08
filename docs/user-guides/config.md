@@ -195,3 +195,35 @@ for a `postgres:18`-specific volume-mount gotcha if you change this file.
 docker compose up -d
 npm run db:migrate
 ```
+
+## Agent container
+
+These configure `agent-container/` (a separate image), not the engine. Declared in
+[`agent-container/.env.example`](../../agent-container/.env.example). † also matters to the engine.
+
+| Variable | Required | Default | Set by | Purpose |
+|---|---|---|---|---|
+| `AGENT_ID` | yes | | Engine | `<name>-v<MAJOR>-<MINOR>-<PATCH>`, `^[a-z][a-z0-9-]{2,62}$` |
+| `TENANT_ID` | yes | | Engine | Logs and card |
+| `AGENT_DESCRIPTION` | yes | | Engine, from the Agent node | Card description, 1 to 1,000 characters |
+| `AGENT_SYSTEM_PROMPT_FILE` | yes | | Engine | File holding the system prompt, not empty. A file only: environment values show in `docker inspect` |
+| `A2A_RUN_SECRET_FILE` † | yes | | Engine, new for each container | File holding the one-time secret, at least 32 characters |
+| `ANTHROPIC_API_KEY_FILE` | yes | | Engine, from the LLM configuration | File holding the key |
+| `ANTHROPIC_BASE_URL` | no | `https://api.anthropic.com` | Engine, from the same LLM configuration | Model endpoint (section 5.2) |
+| `ANTHROPIC_MODEL` | yes | | Engine, from the LLM configuration or the node's override | |
+| `ANTHROPIC_MAX_TOKENS` | no | `32000` | Engine, from the LLM configuration's maximum output size if set | Includes the model's thinking. Capped at the model's limit when the endpoint reports one |
+| `ANTHROPIC_THINKING` | no | unset | Engine, from the Agent node | `adaptive`, `enabled`, `disabled` or `between_tools` (section 5.2) |
+| `ANTHROPIC_THINKING_BUDGET_TOKENS` | with `enabled` only | | Engine, from the Agent node | At least 1024 and below `ANTHROPIC_MAX_TOKENS`. Lowered if the model's limit is smaller (section 5.2) |
+| `ANTHROPIC_EFFORT` | no | unset | Engine, from the Agent node | `low`, `medium`, `high`, `xhigh` or `max` |
+| `MAX_CONTINUATIONS` | no | `2` | Image | Continuations after `max_tokens` |
+| `PORT` † | no | `8080` | Image | |
+| `PUBLIC_BASE_URL` † | yes | | Engine | Address the caller uses, e.g. `http://agent-<run>-<node>:8080`. `http` is allowed because the network is private to the run |
+| `MAX_INPUT_BYTES` † | no | `1048576` | Image | Whole first message, history included **(my call)** |
+| `AGENT_IDLE_TIMEOUT_SEC` † | no | `120` | Image | Exit if no task arrives, and after the task ends **(my call)** |
+| `AGENT_MAX_RUN_SEC` † | no | `900` | Engine | Backstop only. The engine sets it longer than the node's own time limit |
+| `NUXT_ADD_DEBUG_LOGS` | no | `false` | Engine | Trace logs, workspace convention |
+
+A bad or missing setting ends the process with exit code 78, naming the variable and never its value. All `ANTHROPIC_*`,
+`OTEL_*` and `*_PROXY` variables are removed after the settings are read; `NODE_USE_ENV_PROXY`, `--use-env-proxy` and
+`NODE_TLS_REJECT_UNAUTHORIZED=0` are refused. For an endpoint with a private certificate authority, mount it and set
+`NODE_EXTRA_CA_CERTS`.

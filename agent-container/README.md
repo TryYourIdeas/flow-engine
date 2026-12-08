@@ -1,0 +1,56 @@
+# Agent container
+
+Runs one agent step of a flow with Claude, called over A2A v1.0. `flow-engine` starts one container per step and is its
+only caller. It is a package of its own: no engine code, and the engine imports nothing from it.
+
+The contract is [the design](../docs/superpowers/specs/2026-12-07-agent-container-v1-design.md): settings (§5.1), model
+endpoint (§5.2), protocol (§5.3), what it receives (§5.5) and returns (§5.6).
+
+## Build and run
+
+```bash
+docker build -t agent-container .
+
+docker run --rm --read-only -p 8080:8080 \
+  -v "$PWD/run/system-prompt:/run/agent/system-prompt:ro" \
+  -v "$PWD/run/run-secret:/run/agent/run-secret:ro" \
+  -v "$PWD/run/api-key:/run/agent/api-key:ro" \
+  -e AGENT_ID=reconciler-v1-0-0 -e TENANT_ID=acme -e AGENT_DESCRIPTION="Reconciles invoices" \
+  -e AGENT_SYSTEM_PROMPT_FILE=/run/agent/system-prompt \
+  -e A2A_RUN_SECRET_FILE=/run/agent/run-secret \
+  -e ANTHROPIC_API_KEY_FILE=/run/agent/api-key \
+  -e ANTHROPIC_MODEL=claude-sonnet-5-5 \
+  -e PUBLIC_BASE_URL=http://localhost:8080 \
+  agent-container
+```
+
+The three files must be readable by the image's user, `node` (uid 1000). The run secret needs at least 32 characters
+(`openssl rand -hex 32`). The image holds no settings and no secrets. All settings are in [`.env.example`](.env.example).
+
+## Call it
+
+```bash
+curl -s http://localhost:8080/a2a \
+  -H "Authorization: Bearer $(cat run/run-secret)" -H 'A2A-Version: 1.0' -H 'Content-Type: application/json' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"SendMessage","params":{"message":{"role":"ROLE_USER","messageId":"1","parts":[{"text":"Hello"}]}}}'
+```
+
+- Wait for `GET /readyz` to answer 200 first.
+- One task per container. After `TASK_STATE_INPUT_REQUIRED`, start a new container and send the conversation in
+  `metadata["tryyourideas.com/history"]`.
+- Only the `result` artifact of a `TASK_STATE_COMPLETED` task is an answer. The `transcript` artifact holds the prompt
+  and all content: store it as sensitive data.
+- A failure carries `status.message.metadata["tryyourideas.com/error"] = { code, retryable }`.
+- The process exits 0 after `AGENT_IDLE_TIMEOUT_SEC` without work, and 78 for a bad setting.
+
+## Develop
+
+```bash
+npm install
+npm test            # unit, process and acceptance tests, against a fake https endpoint (needs openssl and git)
+npm run typecheck
+npm run test:docker # builds the image and runs it
+```
+
+`ANTHROPIC_API_KEY=... npm run check:real-api` checks against the real API that cut-off responses are accepted back.
+**It sends paid requests.**

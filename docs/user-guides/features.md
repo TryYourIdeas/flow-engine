@@ -64,3 +64,14 @@ and subscribe to progress.
 - Not included: running Agent nodes, key rotation, agent discovery.
 
 See [`manual.md`](manual.md#flow-publishing-and-agent-lifecycle).
+
+## Agent container (`agent-container/`)
+
+An image that runs one agent step with Claude over A2A v1.0. The engine does not start it yet.
+
+- The flow designer's endpoint, model, API key and thinking options; the key goes only to that endpoint.
+- Streams the answer; ends completed, needing input (with optional form fields), rejected, failed (with a code and
+  whether a retry can help) or canceled.
+- Returns a transcript of each step, including thinking and tool calls, for later evaluation.
+- Continues a paused conversation in a new container from the history the caller sends.
+- Accepts only the caller holding the one-time run secret.

@@ -6,8 +6,13 @@ import { join } from 'node:path';
 describe('agent-container isolation', () => {
   const root = join(__dirname, '..', '..');
 
-  it.each(['tsconfig.json', 'tsconfig.build.json'])('%s excludes agent-container', (file) => {
-    const config = JSON.parse(readFileSync(join(root, file), 'utf-8')) as { exclude?: string[] };
-    expect(config.exclude).toContain('agent-container');
-  });
+  it.each(['tsconfig.json', 'tsconfig.build.json'])(
+    '%s excludes agent-container',
+    (file) => {
+      const config = JSON.parse(readFileSync(join(root, file), 'utf-8')) as {
+        exclude?: string[];
+      };
+      expect(config.exclude).toContain('agent-container');
+    },
+  );
 });

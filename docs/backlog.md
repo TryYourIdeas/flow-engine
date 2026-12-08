@@ -287,3 +287,51 @@ only when `../home` has it; otherwise it is skipped. Run it where both checkouts
 **Value:** Drift between the two copies is noticed.
 
 **Consequence of not having it:** Integration tests could run against DDL that `home` no longer applies.
+
+## Signed agent configuration
+
+**Description:** Left out of agent container v1 (see the [design](superpowers/specs/2026-12-07-agent-container-v1-design.md), non-goals).
+
+**Value:** The container could check who issued its settings.
+
+**Consequence of not having it:** Needed once something other than flow-engine launches agents; until then a launcher is fully trusted.
+
+## Refusal fallback to another model
+
+**Description:** Left out of agent container v1 (see the [design](superpowers/specs/2026-12-07-agent-container-v1-design.md), non-goals).
+
+**Value:** A refused step could still produce an answer.
+
+**Consequence of not having it:** A refusal ends the step as rejected.
+
+## A2A HTTP+JSON binding
+
+**Description:** Left out of agent container v1 (see the [design](superpowers/specs/2026-12-07-agent-container-v1-design.md), non-goals).
+
+**Value:** Callers that do not speak JSON-RPC could use the agent.
+
+**Consequence of not having it:** JSON-RPC is the only binding.
+
+## State API tools for agents
+
+**Description:** Left out of agent container v1 (see the [design](superpowers/specs/2026-12-07-agent-container-v1-design.md), non-goals).
+
+**Value:** Agents could read and write flow state during a step.
+
+**Consequence of not having it:** An agent sees only its prompt, message and history.
+
+## Broker-issued tokens for agents
+
+**Description:** Left out of agent container v1 (see the [design](superpowers/specs/2026-12-07-agent-container-v1-design.md), non-goals).
+
+**Value:** Agents could call other services with their own identity.
+
+**Consequence of not having it:** Agents cannot call anything but the model.
+
+## Model providers other than Claude
+
+**Description:** Left out of agent container v1 (see the [design](superpowers/specs/2026-12-07-agent-container-v1-design.md), non-goals).
+
+**Value:** Flows could choose another provider.
+
+**Consequence of not having it:** Only Claude-compatible endpoints work; history and transcripts use its block format.

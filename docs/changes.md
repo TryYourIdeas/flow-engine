@@ -2,6 +2,17 @@
 
 Summary of work done, most recent first.
 
+## 2026-12-08 — Agent container v1
+
+Branch `feat/agent-container-v1`. New package `agent-container/`: an image that runs one agent step with Claude over
+A2A v1.0. See its [README](../agent-container/README.md), the
+[design](superpowers/specs/2026-12-07-agent-container-v1-design.md) and
+[learnings](learnings/agent-container.md).
+
+- The engine does not start it yet (phase 4), and its build output is unchanged; `agent-container` is excluded in both
+  `tsconfig` files and ESLint, with a test guarding the exclusion.
+- Not checked against the real Anthropic API (`npm run check:real-api` in the package; it costs money).
+
 ## 2026-12-07 — PR review fixes
 
 - `.env.example` no longer suggests `IAM_CLIENT_ID=flow-engine`; it must be `home`'s client id.
