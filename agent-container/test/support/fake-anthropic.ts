@@ -134,6 +134,11 @@ export async function startFake(certs: { cert: string; key: string }, options: {
     calls: () => requests.filter((request) => request.method === 'POST'),
     script: (...next: Script[]) => void scripts.push(...next),
     model: (reply: typeof model) => void (model = reply),
+    /** Forgets requests and any replies a test queued and did not use. */
+    reset: () => {
+      requests.length = 0
+      scripts.length = 0
+    },
     close: async () => {
       server.closeAllConnections()
       server.close()
