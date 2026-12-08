@@ -2,6 +2,15 @@
 
 Summary of work done, most recent first.
 
+## 2026-12-08 — Agent container: phase 3 exit criteria
+
+Branch `feat/agent-container-phase-3`.
+
+- The image has a `HEALTHCHECK` on `/healthz` that follows `PORT`.
+- New `agent-container/compose.yaml`; `npm run test:docker` runs completed (also streaming), cancel, input required,
+  reject, failure and shutdown against it.
+- A rejected step is now also tested over HTTP.
+
 ## 2026-12-08 — Agent container v1
 
 Branch `feat/agent-container-v1`. New package `agent-container/`: an image that runs one agent step with Claude over

@@ -141,6 +141,22 @@ describe('each error code from its cause', () => {
   })
 })
 
+describe('a request the agent will not do', () => {
+  const decline: FakeBlock = { type: 'tool_use', id: 'toolu_no', name: 'decline_request', input: { reason: 'Not my task.' } }
+
+  it.each([
+    ['the model calls decline_request', message('tool_use', decline), 'Not my task.'],
+    ['the model refuses', message('refusal', text('no')), 'The model declined this request.'],
+  ])('is rejected over HTTP when %s', async (_label, script, reason) => {
+    const agent = await start()
+    fake.script(script)
+    const task = await send(agent)
+    expect(task.status.state).toBe('TASK_STATE_REJECTED')
+    expect(task.status.message.parts).toMatchObject([{ text: reason }])
+    expect(transcript(task).calls).toHaveLength(1)
+  })
+})
+
 describe('readiness at startup', () => {
   const ready = async (reply: Parameters<Fake['model']>[0]) => {
     fake.model(reply)

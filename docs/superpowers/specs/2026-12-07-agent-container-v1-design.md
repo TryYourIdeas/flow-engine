@@ -336,6 +336,9 @@ With a real container and a fake Anthropic endpoint:
 - logs, card and `docker inspect` show no secret, key or prompt;
 - the image runs non-root with `--read-only`.
 
+Added 2026-12-08: the image declares a `HEALTHCHECK` on `/healthz` (liveness only; the caller waits for `/readyz`), and
+the master plan's phase 3 scenarios also run against the image started with `agent-container/compose.yaml`.
+
 Tests of the model calls use the fake. An optional check against the real API is run by hand.
 
 ## 7. Left to the builder
