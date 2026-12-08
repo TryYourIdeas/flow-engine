@@ -28,6 +28,10 @@ either is upgraded; each is pinned by a test.
 ## Conversation
 
 - An assistant turn must not end in thinking, which replay can produce after blank text is dropped (found in review).
+- Whether that rule exists is not in the thinking documentation (checked 2026-12-08), and for progress-update blocks the
+  docs say to pass the turn back unchanged. So history leaves the thinking out, but a continuation sends it first and
+  drops it only after a 400. Do not state an unverified API rule as fact in a code comment: a reviewer took it as proof.
+- Error type, request id and stop reason are chosen by the endpoint; log them only if known or well formed.
 
 ## Tests
 

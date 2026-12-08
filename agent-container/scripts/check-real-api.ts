@@ -1,16 +1,20 @@
-// Checks, against a real endpoint, that a response cut off by max_tokens is accepted back (design §5.6).
-// THIS COSTS MONEY. Run by hand: ANTHROPIC_API_KEY=... npm run check:real-api
+// Checks, against a real endpoint, that a response cut off by max_tokens is accepted back (design §5.6), and whether an
+// assistant turn may end in thinking.
+// THIS COSTS MONEY. Run by hand: ANTHROPIC_API_KEY_FILE=<path> npm run check:real-api (or ANTHROPIC_API_KEY=...)
 // Optional: ANTHROPIC_MODEL, ANTHROPIC_BASE_URL.
+import { readFileSync } from 'node:fs'
 import { createClient } from '../src/claude/client.js'
 import { createClaudeProvider } from '../src/claude/provider.js'
 import type { Config } from '../src/config.js'
 import { createLogger } from '../src/log.js'
 import { controlTools } from '../src/tools.js'
+import { checkTrailingThinking } from './trailing-thinking.js'
 import { verdict } from './verdict.js'
 
-const apiKey = process.env.ANTHROPIC_API_KEY
+const keyFile = process.env.ANTHROPIC_API_KEY_FILE
+const apiKey = keyFile ? readFileSync(keyFile, 'utf-8').trim() : process.env.ANTHROPIC_API_KEY
 if (!apiKey) {
-  console.error('Set ANTHROPIC_API_KEY. The check sends paid requests.')
+  console.error('Set ANTHROPIC_API_KEY_FILE or ANTHROPIC_API_KEY. The check sends paid requests.')
   process.exit(1)
 }
 const baseUrl = process.env.ANTHROPIC_BASE_URL ?? 'https://api.anthropic.com'
@@ -36,6 +40,12 @@ const cases = [
     text: 'Call request_input now. Make the question at least 400 words long.',
   },
 ]
+
+const thinkingMode =
+  process.env.CHECK_THINKING === 'enabled' ? ({ type: 'enabled', budget_tokens: 2000 } as const) : ({ type: 'adaptive' } as const)
+const trailing = await checkTrailingThinking(createClient({ apiKey, baseUrl }), model, thinkingMode)
+console.log(`${model}, ${thinkingMode.type} thinking, assistant turn ending in thinking: ${trailing.verdict} (${trailing.detail})`)
+if (process.env.CHECK_ONLY === 'trailing') process.exit(0)
 
 for (const test of cases) {
   const config = { apiKey, baseUrl, model, maxTokens: test.maxTokens, thinking: test.thinking, thinkingBudget: null, effort: null, maxContinuations: 2 } as Config

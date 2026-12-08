@@ -112,7 +112,7 @@ must also be known to the engine to call or supervise the container.
 | `ANTHROPIC_EFFORT` | no | unset | Engine, from the Agent node | `low`, `medium`, `high`, `xhigh` or `max` |
 | `MAX_CONTINUATIONS` | no | `2` | Image | Continuations after `max_tokens` |
 | `PORT` † | no | `8080` | Image | |
-| `PUBLIC_BASE_URL` † | yes | | Engine | Address the caller uses, e.g. `http://agent-<run>-<node>:8080`. `http` is allowed because the network is private to the run |
+| `PUBLIC_BASE_URL` † | yes | | Engine | Address the caller uses, e.g. `http://agent-<run>-<node>:8080`. `http` is allowed because the network is private to the run. No user name, password, query or fragment: the card publishes it |
 | `MAX_INPUT_BYTES` † | no | `1048576` | Image | Whole first message, history included **(my call)** |
 | `AGENT_IDLE_TIMEOUT_SEC` † | no | `120` | Image | Exit if no task arrives, and after the task ends **(my call)** |
 | `AGENT_MAX_RUN_SEC` † | no | `900` | Engine | Backstop only. The engine sets it longer than the node's own time limit |
@@ -285,7 +285,8 @@ the question is kept.
 They count only when the response ended in order to use a tool, never on a truncated response. After `max_tokens`, the
 response is kept unchanged in the conversation, any `tool_use` in it is answered with an error `tool_result` saying it
 did not run, and the model is asked to continue. Check against the real API how a response cut off during thinking is
-accepted back.
+accepted back. Whether it accepts a turn that ends in thinking is not documented, so the turn is first sent unchanged;
+if that request is refused as invalid (400), it is sent once more without the trailing thinking.
 
 ### 5.7 Places to plug in phase 4
 

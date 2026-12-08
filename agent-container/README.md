@@ -52,5 +52,10 @@ npm run typecheck
 npm run test:docker # builds the image and runs it
 ```
 
-`ANTHROPIC_API_KEY=... npm run check:real-api` checks against the real API that cut-off responses are accepted back.
+`test:docker` mounts files from the system's temporary folder, so the Docker daemon must be able to see that folder
+(it will not with a remote daemon, or in a CI job that only shares its workspace).
+
+`ANTHROPIC_API_KEY_FILE=run/api-key npm run check:real-api` checks against the real API that cut-off responses are
+accepted back, and whether an assistant turn may end in thinking (`CHECK_ONLY=trailing` for that alone,
+`CHECK_THINKING=enabled` with `ANTHROPIC_MODEL` for older models).
 **It sends paid requests.** `INCONCLUSIVE` means the response was not cut off in a way that got sent back, so that case is still unchecked.

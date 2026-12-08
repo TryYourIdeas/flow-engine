@@ -210,3 +210,17 @@ describe('files a person creates by following the README', () => {
     expect(readFileSync(join(root, '.dockerignore'), 'utf-8').split('\n')).toContain('run')
   })
 })
+
+describe('the address published in the card', () => {
+  it.each([
+    'http://user:MARKER@agent:8080',
+    'http://MARKER@agent:8080',
+    'http://agent:8080/?token=MARKER',
+    'http://agent:8080/#MARKER',
+    'http://agent:8080/?',
+  ])('refuses %s', (value) => {
+    const error = failure({ PUBLIC_BASE_URL: value })
+    expect(error.variable).toBe('PUBLIC_BASE_URL')
+    expect(error.message).not.toContain('MARKER')
+  })
+})

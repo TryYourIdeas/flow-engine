@@ -11,6 +11,9 @@ A2A v1.0. See its [README](../agent-container/README.md), the
 
 - The engine does not start it yet (phase 4), and its build output is unchanged; `agent-container` is excluded in both
   `tsconfig` files and ESLint, with a test guarding the exclusion.
+- After external review: a refused continuation ending in thinking is retried without it; only known error types, stop
+  reasons and well-formed request ids are logged; a malformed block is an invalid response; `PUBLIC_BASE_URL` may hold
+  no credentials, query or fragment; assembly moved to `src/agent.ts` so shutdown wiring is tested.
 - Not checked against the real Anthropic API (`npm run check:real-api` in the package; it costs money).
 
 ## 2026-12-07 — PR review fixes

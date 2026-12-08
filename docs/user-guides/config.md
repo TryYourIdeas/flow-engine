@@ -217,7 +217,7 @@ These configure `agent-container/` (a separate image), not the engine. Declared 
 | `ANTHROPIC_EFFORT` | no | unset | Engine, from the Agent node | `low`, `medium`, `high`, `xhigh` or `max` |
 | `MAX_CONTINUATIONS` | no | `2` | Image | Continuations after `max_tokens` |
 | `PORT` † | no | `8080` | Image | |
-| `PUBLIC_BASE_URL` † | yes | | Engine | Address the caller uses, e.g. `http://agent-<run>-<node>:8080`. `http` is allowed because the network is private to the run |
+| `PUBLIC_BASE_URL` † | yes | | Engine | Address the caller uses, e.g. `http://agent-<run>-<node>:8080`. `http` is allowed because the network is private to the run. No user name, password, query or fragment: the card publishes it |
 | `MAX_INPUT_BYTES` † | no | `1048576` | Image | Whole first message, history included |
 | `AGENT_IDLE_TIMEOUT_SEC` † | no | `120` | Image | Exit if no task arrives, and after the task ends |
 | `AGENT_MAX_RUN_SEC` † | no | `900` | Engine | Backstop only. The engine sets it longer than the node's own time limit |

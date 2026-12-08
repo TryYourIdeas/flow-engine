@@ -128,6 +128,15 @@ describe('thinking replay keeps the request valid', () => {
   })
 })
 
+describe('the size limit', () => {
+  it('counts the history', () => {
+    const history = [{ role: 'user', content: [{ type: 'text', text: 'x'.repeat(2000) }] }]
+    const small = message([{ text: 'hi' }])
+    expect(() => parseIncoming(small, 1000)).not.toThrow()
+    expect(() => parseIncoming(message([{ text: 'hi' }], { 'tryyourideas.com/history': history }), 1000)).toThrow('the message is too large')
+  })
+})
+
 describe('refused messages', () => {
   const refused = (parts: unknown[], metadata?: Record<string, unknown>, role?: string, max = 1_048_576) => () =>
     parseIncoming(message(parts, metadata, role), max)

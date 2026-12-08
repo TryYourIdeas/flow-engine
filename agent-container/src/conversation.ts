@@ -132,7 +132,7 @@ function answerToolCalls(turns: Turn[]): void {
   }
 }
 
-const isThinking = (block: Block) => block.type === 'thinking' || block.type === 'redacted_thinking'
+export const isThinking = (block: Block) => block.type === 'thinking' || block.type === 'redacted_thinking'
 
 function addTurn(turns: Turn[], role: Turn['role'], content: Block[]): void {
   if (!content.length) return
@@ -141,12 +141,16 @@ function addTurn(turns: Turn[], role: Turn['role'], content: Block[]): void {
   else turns.push({ role, content: [...content] })
 }
 
-/** The endpoint refuses an assistant turn that ends in thinking, so that thinking is left out. */
+/**
+ * Whether the endpoint accepts an assistant turn ending in thinking is not documented. In history that thinking may be
+ * left out, so it is.
+ */
+export const beforeTrailingThinking = (content: Block[]) => content.slice(0, content.findLastIndex((block) => !isThinking(block)) + 1)
+
 function withoutTrailingThinking(turns: Turn[]): Turn[] {
   const result: Turn[] = []
   for (const turn of turns) {
-    const end = turn.role === 'assistant' ? turn.content.findLastIndex((block) => !isThinking(block)) + 1 : turn.content.length
-    addTurn(result, turn.role, turn.content.slice(0, end))
+    addTurn(result, turn.role, turn.role === 'assistant' ? beforeTrailingThinking(turn.content) : turn.content)
   }
   return result
 }

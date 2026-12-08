@@ -8,6 +8,7 @@ import type { Block } from '../../src/types.js'
 /** `rawJson` on a tool_use sends that text as the (possibly cut off) input. */
 export type FakeBlock = Block & { rawJson?: string }
 export type Script =
+  | { kind: 'raw'; block: unknown; stopReason: string }
   | { kind: 'message'; blocks: FakeBlock[]; stopReason: string; chunkSize?: number; delayMs?: number }
   | { kind: 'error'; status: number; type: string; message?: string }
   | { kind: 'stream_error'; type: string }
@@ -17,6 +18,9 @@ export type Script =
   | { kind: 'garbage' }
 
 export type FakeRequest = { method: string; path: string; headers: IncomingHttpHeaders; body: any }
+
+/** A message whose events are written as given, for responses the API should never send. */
+export const raw = (block: unknown, stopReason = 'end_turn'): Script => ({ kind: 'raw', block, stopReason })
 
 export const say = (text: string, stopReason = 'end_turn'): Script => ({ kind: 'message', blocks: [{ type: 'text', text }], stopReason })
 
@@ -78,13 +82,16 @@ export async function startFake(certs: { cert: string; key: string }, options: {
   const requests: FakeRequest[] = []
   const scripts: Script[] = []
   let model: { status: number; maxTokens?: number | null; delayMs?: number } = { status: 200, maxTokens: null }
+  // Not documented either way for the real API, so each test says which behaviour it wants.
+  let strict = false
+  let requestId: string | undefined
 
   const server = createServer({ cert: certs.cert, key: certs.key }, async (req, res) => {
     let raw = ''
     for await (const chunk of req) raw += chunk
     const body = raw ? JSON.parse(raw) : undefined
     requests.push({ method: req.method!, path: req.url!, headers: req.headers, body })
-    res.setHeader('request-id', `req_${requests.length}`)
+    res.setHeader('request-id', requestId ?? `req_${requests.length}`)
     const json = (status: number, value: object) => {
       res.writeHead(status, { 'content-type': 'application/json', 'retry-after-ms': '1' })
       res.end(JSON.stringify(value))
@@ -106,10 +113,22 @@ export async function startFake(certs: { cert: string; key: string }, options: {
       return res.end()
     }
     if (script.kind === 'error') return error(script.status, script.type, script.message)
-    const problem = invalid(body)
+    const endsInThinking = body.messages.some((m: any) => m.role === 'assistant' && Array.isArray(m.content) && /thinking$/.test(m.content.at(-1)?.type))
+    const problem = invalid(body) ?? (strict && endsInThinking ? 'an assistant turn ends in thinking' : null)
     if (problem) return error(400, 'invalid_request_error', problem)
 
     res.writeHead(200, { 'content-type': 'text/event-stream' })
+    if (script.kind === 'raw') {
+      const message = { id: 'm', type: 'message', role: 'assistant', model: body.model, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } }
+      const events: [string, object][] = [
+        ['message_start', { message }],
+        ['content_block_start', { index: 0, content_block: script.block }],
+        ['content_block_stop', { index: 0 }],
+        ['message_delta', { delta: { stop_reason: script.stopReason }, usage: { output_tokens: 1 } }],
+        ['message_stop', {}],
+      ]
+      return res.end(events.map(([type, data]) => `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`).join(''))
+    }
     if (script.kind === 'garbage') return res.end('event: message_start\ndata: {not json\n\n')
     if (script.kind === 'stream_error') {
       return res.end(`event: error\ndata: ${JSON.stringify({ type: 'error', error: { type: script.type, message: 'fake error' } })}\n\n`)
@@ -134,10 +153,14 @@ export async function startFake(certs: { cert: string; key: string }, options: {
     calls: () => requests.filter((request) => request.method === 'POST'),
     script: (...next: Script[]) => void scripts.push(...next),
     model: (reply: typeof model) => void (model = reply),
+    refuseTrailingThinking: () => void (strict = true),
+    sendRequestId: (value: string) => void (requestId = value),
     /** Forgets requests and any replies a test queued and did not use. */
     reset: () => {
       requests.length = 0
       scripts.length = 0
+      strict = false
+      requestId = undefined
     },
     close: async () => {
       server.closeAllConnections()

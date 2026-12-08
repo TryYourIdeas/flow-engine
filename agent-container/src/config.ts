@@ -103,8 +103,10 @@ export function loadConfig(env: NodeJS.ProcessEnv, readFile: (path: string) => s
   }
 
   const publicBaseUrl = required('PUBLIC_BASE_URL').replace(/\/+$/, '')
-  if (!['http:', 'https:'].includes(url('PUBLIC_BASE_URL', publicBaseUrl).protocol)) {
-    throw new ConfigError('PUBLIC_BASE_URL', 'must be http or https')
+  const published = url('PUBLIC_BASE_URL', publicBaseUrl)
+  // The card publishes this address to anyone who asks.
+  if (!['http:', 'https:'].includes(published.protocol) || published.username || published.password || /[?#]/.test(publicBaseUrl)) {
+    throw new ConfigError('PUBLIC_BASE_URL', 'must be http or https with no user name, password, query or fragment')
   }
 
   const maxTokens = integer('ANTHROPIC_MAX_TOKENS', 32000, 1)

@@ -1,10 +1,11 @@
-import type Anthropic from '@anthropic-ai/sdk'
+import Anthropic from '@anthropic-ai/sdk'
 import { z } from 'zod'
 import type { Config } from '../config.js'
 import type { Logger } from '../log.js'
 import { DECLINE_REQUEST, REQUEST_INPUT } from '../tools.js'
 import type { Block, ModelProvider, Outcome, StepResult, ToolUseBlock, Turn } from '../types.js'
-import { errorFacts, probeModel } from './client.js'
+import { beforeTrailingThinking } from '../conversation.js'
+import { errorFacts, loggableRequestId, loggableStopReason, probeModel } from './client.js'
 import { causeCode, errorCode } from './errors.js'
 
 const NOT_RUN = 'This tool call did not run.'
@@ -24,9 +25,25 @@ const fields = z
   )
   .min(1)
 
+/** False for a block of a known type whose fields are not what the API defines. */
+function wellFormed(block: any): boolean {
+  switch (block?.type) {
+    case 'text':
+      return typeof block.text === 'string'
+    case 'thinking':
+      return typeof block.thinking === 'string' && ['string', 'undefined'].includes(typeof block.signature)
+    case 'redacted_thinking':
+      return typeof block.data === 'string'
+    case 'tool_use':
+      return typeof block.id === 'string' && block.id !== '' && typeof block.name === 'string' && block.name !== ''
+    default:
+      return typeof block?.type === 'string'
+  }
+}
+
 /** The parts of a response worth keeping, without the SDK's extra properties. */
 function toBlocks(content: readonly any[]): Block[] {
-  return content.flatMap((block): Block[] => {
+  return content.filter(wellFormed).flatMap((block): Block[] => {
     switch (block.type) {
       case 'text':
         return [{ type: 'text', text: block.text }]
@@ -128,6 +145,10 @@ export function createClaudeProvider(config: Config, client: Anthropic, log: Log
       const messages: Turn[] = [...turns]
       let saidSomething = false
 
+      // The index of the last continued response that ends in thinking, until it has been retried without it.
+      let trailing: number | null = null
+      const logId = (id: string | null | undefined) => loggableRequestId(id, config.apiKey)
+
       for (let continuations = 0; ; continuations++) {
         const started = Date.now()
         const thinkingParam = thinking()
@@ -156,10 +177,25 @@ export function createClaudeProvider(config: Config, client: Anthropic, log: Log
           const received = toBlocks(partial?.content ?? [])
           if (received.length) result.messages.push({ role: 'agent', content: received })
           // The stream has no request id when the request itself was refused; the error does.
-          const facts = errorFacts(error)
-          const requestId = facts.requestId ?? stream.request_id ?? undefined
-          record(null, partial?.usage ?? null, requestId)
+          const facts = errorFacts(error, config.apiKey)
+          record(null, partial?.usage ?? null, (error instanceof Anthropic.APIError ? error.requestID : null) ?? stream.request_id)
           if (signal.aborted) return end({ kind: 'aborted' })
+          const requestId = facts.requestId ?? logId(stream.request_id)
+          if (trailing !== null && facts.status === 400) {
+            log.warn('retrying without the trailing thinking', { model: config.model, requestId })
+            const content = beforeTrailingThinking(messages[trailing]!.content)
+            if (content.length) {
+              messages[trailing] = { role: 'assistant', content }
+            } else {
+              // Nothing else was said, so the request goes back to what it was before that response.
+              messages.splice(trailing, 2)
+              result.messages.splice(result.messages.findLastIndex((entry) => entry.role === 'user'), 1)
+            }
+            trailing = null
+            // This attempt is not a continuation.
+            continuations--
+            continue
+          }
           const code = errorCode(error)
           log.error('model call failed', {
             code,
@@ -171,22 +207,28 @@ export function createClaudeProvider(config: Config, client: Anthropic, log: Log
           return end({ kind: 'failed', code })
         }
 
+        trailing = null
         const blocks = toBlocks(response.content)
         result.messages.push({ role: 'agent', content: blocks })
         record(response.stop_reason, response.usage)
         saidSomething ||= blocks.some((block) => block.type === 'text' && block.text.trim() !== '')
-        log.debug('model call finished', { requestId: stream.request_id, stopReason: response.stop_reason })
+        const facts = { stopReason: loggableStopReason(response.stop_reason), requestId: logId(stream.request_id) }
+        log.debug('model call finished', facts)
+        if (!response.content.every(wellFormed)) {
+          log.error('unusable model response', { code: 'MODEL_RESPONSE_INVALID', reason: 'malformed block', ...facts })
+          return end({ kind: 'failed', code: 'MODEL_RESPONSE_INVALID' })
+        }
 
         if (response.stop_reason !== 'max_tokens') {
           const outcome = outcomeOf(response.stop_reason, blocks, saidSomething)
           if (outcome.kind === 'failed') {
-            log.error('unusable model response', { code: outcome.code, stopReason: response.stop_reason, requestId: stream.request_id })
+            log.error('unusable model response', { code: outcome.code, ...facts })
           }
           return end(outcome)
         }
 
         if (continuations >= config.maxContinuations) {
-          log.error('output still truncated', { code: 'OUTPUT_TRUNCATED', continuations, maxTokens, requestId: stream.request_id })
+          log.error('output still truncated', { code: 'OUTPUT_TRUNCATED', continuations, maxTokens, requestId: facts.requestId })
           return end({ kind: 'failed', code: 'OUTPUT_TRUNCATED' })
         }
         const kept = blocks.filter(sendable)
@@ -197,11 +239,12 @@ export function createClaudeProvider(config: Config, client: Anthropic, log: Log
             .map((call): Block => ({ type: 'tool_result', tool_use_id: call.id, content: NOT_RUN, is_error: true })),
           { type: 'text', text: CONTINUE },
         ]
+        if (beforeTrailingThinking(kept).length < kept.length) trailing = messages.length
         messages.push({ role: 'assistant', content: kept }, { role: 'user', content: reply })
         result.messages.push({ role: 'user', content: reply })
       }
     } catch (error) {
-      log.error('the model step failed unexpectedly', { code: 'INTERNAL', ...errorFacts(error) })
+      log.error('the model step failed unexpectedly', { code: 'INTERNAL', ...errorFacts(error, config.apiKey) })
       return end({ kind: 'failed', code: 'INTERNAL' })
     }
   }

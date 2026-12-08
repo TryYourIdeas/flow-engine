@@ -338,7 +338,7 @@ only when `../home` has it; otherwise it is skipped. Run it where both checkouts
 
 ## Agent container: run the real-API check
 
-**Description:** `npm run check:real-api` in `agent-container/` has not been run; it sends paid requests ([design](superpowers/specs/2026-12-07-agent-container-v1-design.md) §5.6). A continuation whose assistant turn is only thinking is not covered by a case that can force it. (2026-12-08)
+**Description:** `npm run check:real-api` in `agent-container/` has not been run; it sends paid requests ([design](superpowers/specs/2026-12-07-agent-container-v1-design.md) §5.6). It also settles whether an assistant turn may end in thinking, which is not documented; the agent retries without that thinking if refused. (2026-12-08)
 
 **Value:** Confirms that cut-off responses are accepted back.
 

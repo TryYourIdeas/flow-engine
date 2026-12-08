@@ -6,7 +6,7 @@ import { createLogger } from '../src/log.js'
 import { controlTools, noTokens } from '../src/tools.js'
 import type { Turn } from '../src/types.js'
 import { makeTestCerts } from './support/certs.js'
-import { say, startFake, type Fake, type FakeBlock, type Script } from './support/fake-anthropic.js'
+import { raw, say, startFake, type Fake, type FakeBlock, type Script } from './support/fake-anthropic.js'
 import { trustingFetch } from './support/fetch.js'
 
 const certs = makeTestCerts()
@@ -253,7 +253,7 @@ describe('errors', () => {
     fake.script(error(400, 'SECRET-ECHO'))
     await run()
     expect(lines.map((line) => JSON.parse(line))).toContainEqual(
-      expect.objectContaining({ level: 'error', code: 'MODEL_REQUEST_INVALID', status: 400, errorType: 'some_error', requestId: expect.stringMatching(/^req_/) }),
+      expect.objectContaining({ level: 'error', code: 'MODEL_REQUEST_INVALID', status: 400, errorType: 'other', requestId: expect.stringMatching(/^req_/) }),
     )
     for (const secret of ['SECRET-ECHO', 'KEY-123', 'USER-TEXT', 'SYSTEM']) expect(lines.join('')).not.toContain(secret)
   })
@@ -286,5 +286,105 @@ describe('abort', () => {
 describe('v1 plug-ins', () => {
   it('has no token source', async () => {
     expect(await noTokens.token()).toBeNull()
+  })
+})
+
+describe('a cut-off response that ends in thinking', () => {
+  const types = (index: number) => body(index).messages.map((m: any) => [m.role, m.content.map((b: any) => b.type)])
+
+  it('is sent back unchanged to an endpoint that takes it', async () => {
+    fake.script(message('max_tokens', text('a '), thought()), say('b'))
+    const { result } = await run({ thinking: 'adaptive' })
+    expect(result.outcome).toEqual({ kind: 'completed' })
+    expect(types(1)[1]).toEqual(['assistant', ['text', 'thinking']])
+    expect(fake.calls()).toHaveLength(2)
+  })
+
+  it('is retried without that thinking when the endpoint refuses it', async () => {
+    fake.refuseTrailingThinking()
+    fake.script(message('max_tokens', text('a '), thought()), say('refused'), say('b'))
+    const { result, text: streamed } = await run({ thinking: 'adaptive' })
+    expect(result.outcome).toEqual({ kind: 'completed' })
+    expect(types(2)[1]).toEqual(['assistant', ['text']])
+    expect(fake.calls()).toHaveLength(3)
+    expect(result.calls.map((call) => call.stopReason)).toEqual(['max_tokens', null, 'end_turn'])
+    expect(streamed.startsWith('a ')).toBe(true)
+    expect(lines.join('')).toContain('retrying without the trailing thinking')
+  })
+
+  it('drops the whole turn and its continue message when nothing else is left', async () => {
+    fake.refuseTrailingThinking()
+    fake.script(message('max_tokens', thought()), say('refused'), say('b'))
+    const { result } = await run({ thinking: 'adaptive' })
+    expect(result.outcome).toEqual({ kind: 'completed' })
+    expect(types(2)).toEqual([['user', ['text']]])
+    expect(result.messages.map((entry) => entry.role)).toEqual(['agent', 'agent'])
+  })
+
+  it('fails as an invalid request when the retry is refused too', async () => {
+    const refusal: Script = { kind: 'error', status: 400, type: 'invalid_request_error' }
+    fake.script(message('max_tokens', text('a '), thought()), refusal, refusal)
+    const { result } = await run({ thinking: 'adaptive' })
+    expect(result.outcome).toEqual({ kind: 'failed', code: 'MODEL_REQUEST_INVALID' })
+    expect(fake.calls()).toHaveLength(3)
+  })
+
+  it('does not retry a refused request that has no trailing thinking', async () => {
+    fake.script(message('max_tokens', thought(), text('a')), { kind: 'error', status: 400, type: 'invalid_request_error' })
+    await run({ thinking: 'adaptive' })
+    expect(fake.calls()).toHaveLength(2)
+  })
+})
+
+describe('values the endpoint chooses never carry text into the logs', () => {
+  const logged = () => lines.join('')
+
+  it('error type', async () => {
+    fake.script({ kind: 'error', status: 400, type: 'LEAK KEY-123' })
+    await run()
+    expect(logged()).not.toContain('LEAK')
+    expect(logged()).toContain('"errorType":"other"')
+  })
+
+  it('keeps a known error type', async () => {
+    fake.script({ kind: 'error', status: 400, type: 'invalid_request_error' })
+    await run()
+    expect(logged()).toContain('"errorType":"invalid_request_error"')
+  })
+
+  it('stop reason', async () => {
+    fake.script(message('LEAK KEY-123', text('a')))
+    await run()
+    expect(logged()).not.toContain('LEAK')
+    expect(logged()).toContain('"stopReason":"other"')
+  })
+
+  it.each([
+    ['holding the key', 'req_KEY-123'],
+    ['with other characters', 'LEAK a prompt'],
+    ['far too long', `LEAK${'x'.repeat(300)}`],
+  ])('request id %s', async (_label, value) => {
+    fake.sendRequestId(value)
+    fake.script({ kind: 'error', status: 400, type: 'invalid_request_error' }, message('refused_by_nobody', text('a')))
+    await run()
+    await run()
+    expect(logged()).not.toContain('KEY-123')
+    expect(logged()).not.toContain('LEAK')
+  })
+})
+
+describe('a block with fields of the wrong type', () => {
+  it.each([
+    ['text that is a number', { type: 'text', text: 5 }, 'end_turn'],
+    ['text that is null', { type: 'text', text: null }, 'end_turn'],
+    ['text that is missing, cut off', { type: 'text' }, 'max_tokens'],
+    ['thinking without text', { type: 'thinking', signature: 's' }, 'max_tokens'],
+    ['redacted thinking without data', { type: 'redacted_thinking' }, 'max_tokens'],
+    ['a tool call without a name', { type: 'tool_use', id: 't1', input: {} }, 'max_tokens'],
+  ])('is an invalid response: %s', async (_label, block, stopReason) => {
+    fake.script(raw(block, stopReason))
+    const { result } = await run()
+    expect(result.outcome).toEqual({ kind: 'failed', code: 'MODEL_RESPONSE_INVALID' })
+    expect(fake.calls()).toHaveLength(1)
   })
 })
