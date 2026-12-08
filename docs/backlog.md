@@ -336,13 +336,28 @@ only when `../home` has it; otherwise it is skipped. Run it where both checkouts
 
 **Consequence of not having it:** Only Claude-compatible endpoints work; history and transcripts use its block format.
 
-## Agent container: run the real-API check
+## Agent container: a continuation after cut-off thinking can be refused
 
-**Description:** `npm run check:real-api` in `agent-container/` has not been run; it sends paid requests ([design](superpowers/specs/2026-12-07-agent-container-v1-design.md) §5.6). It also settles whether an assistant turn may end in thinking, which is not documented; the agent retries without that thinking if refused. (2026-12-08)
+**Description:** In the real-API check of 2026-12-08 (`claude-sonnet-5-5`), a response cut off while thinking was accepted
+back, but the model answered the continuation with `refusal`, so the step ended as rejected. The question was a harmless
+one about primes. One observation only. A possible cause, not verified, is that "Continue exactly where you stopped."
+after a turn of only thinking reads as a request to reproduce reasoning. Repeat it, log `stop_details`, and try other
+wording or repeating the request without the thinking.
 
-**Value:** Confirms that cut-off responses are accepted back.
+**Value:** A long-thinking step is not rejected for having hit the token limit.
 
-**Consequence of not having it:** A long answer or tool call cut off by the token limit may fail as an invalid request in production.
+**Consequence of not having it:** Such a step may end `REJECTED` with "The model declined this request.", which is
+misleading and is not retried.
+
+## Agent container: finish the real-API check
+
+**Description:** Run `npm run check:real-api` with `ANTHROPIC_THINKING`-style `enabled` thinking on an older model
+(`CHECK_THINKING=enabled`, `ANTHROPIC_MODEL`). On `claude-sonnet-5-5` the separate trailing-thinking probe was
+inconclusive because the model did not think; the cut-off case covered it. (2026-12-08)
+
+**Value:** Confirms continuation for models that need a thinking budget.
+
+**Consequence of not having it:** Behaviour for those models rests on the fake endpoint.
 
 ## Agent container: workspace architecture documents
 

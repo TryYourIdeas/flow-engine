@@ -287,6 +287,8 @@ response is kept unchanged in the conversation, any `tool_use` in it is answered
 did not run, and the model is asked to continue. Check against the real API how a response cut off during thinking is
 accepted back. Whether it accepts a turn that ends in thinking is not documented, so the turn is first sent unchanged;
 if that request is refused as invalid (400), it is sent once more without the trailing thinking.
+Checked 2026-12-08 on `claude-sonnet-5-5`: a cut-off turn holding only thinking, thinking and text, or thinking and a
+tool call was accepted back.
 
 ### 5.7 Places to plug in phase 4
 

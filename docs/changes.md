@@ -23,7 +23,8 @@ A2A v1.0. See its [README](../agent-container/README.md), the
 - After external review: a refused continuation ending in thinking is retried without it; only known error types, stop
   reasons and well-formed request ids are logged; a malformed block is an invalid response; `PUBLIC_BASE_URL` may hold
   no credentials, query or fragment; assembly moved to `src/agent.ts` so shutdown wiring is tested.
-- Not checked against the real Anthropic API (`npm run check:real-api` in the package; it costs money).
+- Checked against the real Anthropic API on 2026-12-08 (`claude-sonnet-5-5`): cut-off responses are accepted back; one
+  continuation after cut-off thinking was answered with a refusal (see the backlog).
 
 ## 2026-12-07 — PR review fixes
 
