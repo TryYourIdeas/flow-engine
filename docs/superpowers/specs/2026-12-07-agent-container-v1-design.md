@@ -287,6 +287,12 @@ response is kept unchanged in the conversation, any `tool_use` in it is answered
 did not run, and the model is asked to continue. Check against the real API how a response cut off during thinking is
 accepted back. Whether it accepts a turn that ends in thinking is not documented, so the turn is first sent unchanged;
 if that request is refused as invalid (400), it is sent once more without the trailing thinking.
+Checked 2026-12-08 on `claude-sonnet-5-5`: a cut-off turn holding only thinking, thinking and text, or thinking and a
+tool call was accepted back.
+The words asking to continue depend on what is sent back. After text or a tool call: "Continue exactly where you
+stopped." After only thinking, those words are refused as `reasoning_extraction`, so the agent asks it to carry on with
+the task and give the rest of its answer. A refusal is logged with its category (known values only, never the
+explanation).
 
 ### 5.7 Places to plug in phase 4
 
@@ -335,6 +341,9 @@ With a real container and a fake Anthropic endpoint:
 - a second message to one container is refused;
 - logs, card and `docker inspect` show no secret, key or prompt;
 - the image runs non-root with `--read-only`.
+
+Added 2026-12-08: the image declares a `HEALTHCHECK` on `/healthz` (liveness only; the caller waits for `/readyz`), and
+the master plan's phase 3 scenarios also run against the image started with `agent-container/compose.yaml`.
 
 Tests of the model calls use the fake. An optional check against the real API is run by hand.
 

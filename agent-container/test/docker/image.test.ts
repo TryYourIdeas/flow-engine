@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { collect, rpc, textMessage } from '../support/a2a.js'
 import { makeTestCerts } from '../support/certs.js'
 import { startFake, type Fake } from '../support/fake-anthropic.js'
@@ -41,11 +41,13 @@ beforeAll(async () => {
     ANTHROPIC_API_KEY_FILE: '/run/agent/key',
     ANTHROPIC_BASE_URL: `https://host.docker.internal:${fake.port}`,
     ANTHROPIC_MODEL: 'claude-x',
-    PUBLIC_BASE_URL: 'http://agent:8080',
+    PUBLIC_BASE_URL: 'http://agent:9090',
+    // Not the default, so the health check has to follow the setting.
+    PORT: '9090',
     NODE_EXTRA_CA_CERTS: '/run/agent/ca.pem',
   }
   container = docker(
-    'run', '-d', '--read-only', '--add-host', 'host.docker.internal:host-gateway', '-p', '127.0.0.1::8080',
+    'run', '-d', '--read-only', '--add-host', 'host.docker.internal:host-gateway', '-p', '127.0.0.1::9090',
     ...mount('prompt', PROMPT),
     ...mount('secret', SECRET),
     ...mount('key', KEY),
@@ -53,7 +55,7 @@ beforeAll(async () => {
     ...Object.entries(env).flatMap(([name, value]) => ['-e', `${name}=${value}`]),
     IMAGE,
   )
-  base = `http://${docker('port', container, '8080/tcp').split('\n')[0]}`
+  base = `http://${docker('port', container, '9090/tcp').split('\n')[0]}`
   for (let attempt = 0; attempt < 200; attempt++) {
     if ((await fetch(`${base}/readyz`).catch(() => undefined))?.status === 200) return
     await sleep(50)
@@ -88,6 +90,13 @@ describe('the image', () => {
     expect(files.split('\n').sort()).toEqual(['dist', 'node_modules', 'package-lock.json', 'package.json'])
     const tools = docker('run', '--rm', '--entrypoint', 'sh', IMAGE, '-c', 'ls /app/node_modules')
     for (const dev of ['vitest', 'typescript', 'undici']) expect(tools.split('\n')).not.toContain(dev)
+  })
+
+  it('reports itself healthy to Docker', async () => {
+    await vi.waitFor(() => expect(docker('inspect', '--format', '{{.State.Health.Status}}', container)).toBe('healthy'), {
+      timeout: 30_000,
+      interval: 500,
+    })
   })
 
   it('stops cleanly', () => {

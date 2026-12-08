@@ -2,6 +2,15 @@
 
 Summary of work done, most recent first.
 
+## 2026-12-08 — Agent container: phase 3 exit criteria
+
+Branch `feat/agent-container-phase-3`.
+
+- The image has a `HEALTHCHECK` on `/healthz` that follows `PORT`.
+- New `agent-container/compose.yaml`; `npm run test:docker` runs completed (also streaming), cancel, input required,
+  reject, failure and shutdown against it.
+- A rejected step is now also tested over HTTP.
+
 ## 2026-12-08 — Agent container v1
 
 Branch `feat/agent-container-v1`. New package `agent-container/`: an image that runs one agent step with Claude over
@@ -14,7 +23,11 @@ A2A v1.0. See its [README](../agent-container/README.md), the
 - After external review: a refused continuation ending in thinking is retried without it; only known error types, stop
   reasons and well-formed request ids are logged; a malformed block is an invalid response; `PUBLIC_BASE_URL` may hold
   no credentials, query or fragment; assembly moved to `src/agent.ts` so shutdown wiring is tested.
-- Not checked against the real Anthropic API (`npm run check:real-api` in the package; it costs money).
+- Checked against the real Anthropic API on 2026-12-08 (`claude-sonnet-5-5`): cut-off responses are accepted back; one
+  continuation after cut-off thinking was answered with a refusal (see the backlog).
+- Traced that refusal on `claude-haiku-5-5`: the continuation wording sent after thinking-only is refused as
+  `reasoning_extraction`. Fixed: after only thinking the agent now asks for the rest of the answer, and every refusal
+  is logged with its category.
 
 ## 2026-12-07 — PR review fixes
 

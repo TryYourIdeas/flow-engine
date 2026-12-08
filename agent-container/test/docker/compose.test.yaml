@@ -1,0 +1,8 @@
+# Added by the compose test: reach the fake endpoint on the host and trust its certificate.
+services:
+  agent:
+    image: agent-container:compose-test
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    environment:
+      NODE_EXTRA_CA_CERTS: /run/agent/ca.pem

@@ -9,7 +9,7 @@ import type { Block } from '../../src/types.js'
 export type FakeBlock = Block & { rawJson?: string }
 export type Script =
   | { kind: 'raw'; block: unknown; stopReason: string }
-  | { kind: 'message'; blocks: FakeBlock[]; stopReason: string; chunkSize?: number; delayMs?: number }
+  | { kind: 'message'; blocks: FakeBlock[]; stopReason: string; stopDetails?: object; chunkSize?: number; delayMs?: number }
   | { kind: 'error'; status: number; type: string; message?: string }
   | { kind: 'stream_error'; type: string }
   | { kind: 'redirect'; location: string }
@@ -73,7 +73,8 @@ async function stream(res: ServerResponse, script: Extract<Script, { kind: 'mess
     }
     send('content_block_stop', { index })
   }
-  send('message_delta', { delta: { stop_reason: script.stopReason, stop_sequence: null }, usage: { output_tokens: 7 } })
+  const delta = { stop_reason: script.stopReason, stop_sequence: null, stop_details: script.stopDetails ?? null }
+  send('message_delta', { delta, usage: { output_tokens: 7 } })
   send('message_stop', {})
   res.end()
 }

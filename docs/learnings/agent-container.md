@@ -42,3 +42,16 @@ either is upgraded; each is pinned by a test.
 - The "unreadable file" config tests fail when run as root.
 - A check that costs money must say what it proved: a repeated request without the cut-off response once read as a pass.
   The verdict is a function (`scripts/verdict.ts`) with its own tests.
+
+## Real API (2026-12-08, `claude-sonnet-5-5`)
+
+- An assistant turn holding only a signed thinking block, followed by a user message, is accepted. The same for
+  thinking plus text and thinking plus a cut-off tool call. No 400, so the retry without trailing thinking did not run.
+- A tool call cut off by `max_tokens` came back with thinking although no thinking parameter was sent.
+- Accepted is not the same as useful: one such continuation was answered with `stop_reason: refusal`.
+- Cause (`claude-haiku-5-5`, 10 requests): "Continue exactly where you stopped." after a thinking-only turn reads as
+  asking for the reasoning to be written out. `stop_details.category` is `reasoning_extraction`, with no content and no
+  output tokens. Wording that asks for the answer instead is not refused. After cut-off text the same words are fine.
+- The agent logs `the model refused` with `category` and `continuations`; `stop_reason` alone does not say why.
+  `continuations` above 0 means a continuation was refused, so suspect our own wording first.
+

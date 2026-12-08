@@ -27,6 +27,19 @@ docker run --rm --read-only -p 8080:8080 \
 Run these from `agent-container/`; its `run/` folder is ignored by git and the image build. The three files must be readable by the image's user, `node` (uid 1000). The run secret needs at least 32 characters
 (`openssl rand -hex 32`). The image holds no settings and no secrets. All settings are in [`.env.example`](.env.example).
 
+## Or with Compose
+
+[`compose.yaml`](compose.yaml) starts one agent with the same hardening. Copy `.env.example` to `.env`, set the values,
+put `system-prompt`, `run-secret` and `api-key` in `run/` (or the folder named by `AGENT_RUN_DIR`), then:
+
+```bash
+docker compose up --build
+```
+
+The agent is on `127.0.0.1:8080` (`AGENT_HOST_PORT`), so set `PUBLIC_BASE_URL` to the address your client uses. It runs
+one task and exits after `AGENT_IDLE_TIMEOUT_SEC`; start it again for the next one. Docker reports its health from
+`/healthz`.
+
 ## Call it
 
 ```bash
@@ -49,7 +62,7 @@ curl -s http://localhost:8080/a2a \
 npm install
 npm test            # unit, process and acceptance tests, against a fake https endpoint (needs openssl and git)
 npm run typecheck
-npm run test:docker # builds the image and runs it
+npm run test:docker # builds the image, runs it, and runs each scenario with Compose
 ```
 
 `test:docker` mounts files from the system's temporary folder, so the Docker daemon must be able to see that folder

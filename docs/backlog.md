@@ -336,13 +336,24 @@ only when `../home` has it; otherwise it is skipped. Run it where both checkouts
 
 **Consequence of not having it:** Only Claude-compatible endpoints work; history and transcripts use its block format.
 
-## Agent container: run the real-API check
+## Agent container: the real-API check passes a refused continuation
 
-**Description:** `npm run check:real-api` in `agent-container/` has not been run; it sends paid requests ([design](superpowers/specs/2026-12-07-agent-container-v1-design.md) §5.6). It also settles whether an assistant turn may end in thinking, which is not documented; the agent retries without that thinking if refused. (2026-12-08)
+**Description:** `scripts/verdict.ts` reports `PASS` when a cut-off response sent back is answered at all, including with
+`stop_reason: refusal`. It did so for the refusal found on 2026-12-08. Report a refusal as a failure, with its category.
 
-**Value:** Confirms that cut-off responses are accepted back.
+**Value:** The check catches wording the API refuses.
 
-**Consequence of not having it:** A long answer or tool call cut off by the token limit may fail as an invalid request in production.
+**Consequence of not having it:** Such a defect is found only by reading the stop reasons in the output.
+
+## Agent container: finish the real-API check
+
+**Description:** Run `npm run check:real-api` with `ANTHROPIC_THINKING`-style `enabled` thinking on an older model
+(`CHECK_THINKING=enabled`, `ANTHROPIC_MODEL`). On `claude-sonnet-5-5` the separate trailing-thinking probe was
+inconclusive because the model did not think; the cut-off case covered it. (2026-12-08)
+
+**Value:** Confirms continuation for models that need a thinking budget.
+
+**Consequence of not having it:** Behaviour for those models rests on the fake endpoint.
 
 ## Agent container: workspace architecture documents
 

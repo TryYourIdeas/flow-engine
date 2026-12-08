@@ -223,6 +223,9 @@ These configure `agent-container/` (a separate image), not the engine. Declared 
 | `AGENT_MAX_RUN_SEC` † | no | `900` | Engine | Backstop only. The engine sets it longer than the node's own time limit |
 | `NUXT_ADD_DEBUG_LOGS` | no | `false` | Engine | Trace logs, workspace convention |
 
+`AGENT_RUN_DIR` (default `./run`) and `AGENT_HOST_PORT` (default `8080`) are read only by
+`agent-container/compose.yaml`.
+
 A bad or missing setting ends the process with exit code 78, naming the variable and never its value. All `ANTHROPIC_*`,
 `OTEL_*` and `*_PROXY` variables are removed after the settings are read; `NODE_USE_ENV_PROXY`, `--use-env-proxy` and
 `NODE_TLS_REJECT_UNAUTHORIZED=0` are refused. For an endpoint with a private certificate authority, mount it and set

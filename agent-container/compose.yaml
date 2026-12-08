@@ -1,0 +1,33 @@
+# One agent, for running it by hand and for the compose test. flow-engine starts its own containers.
+# Settings come from .env (see .env.example). The folder AGENT_RUN_DIR holds system-prompt, run-secret and api-key.
+services:
+  agent:
+    build: .
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    ports:
+      - 127.0.0.1:${AGENT_HOST_PORT:-8080}:${PORT:-8080}
+    volumes:
+      - ${AGENT_RUN_DIR:-./run}:/run/agent:ro
+    environment:
+      AGENT_SYSTEM_PROMPT_FILE: /run/agent/system-prompt
+      A2A_RUN_SECRET_FILE: /run/agent/run-secret
+      ANTHROPIC_API_KEY_FILE: /run/agent/api-key
+      # Passed on only when set: an empty value is not the same as none.
+      AGENT_ID:
+      TENANT_ID:
+      AGENT_DESCRIPTION:
+      ANTHROPIC_BASE_URL:
+      ANTHROPIC_MODEL:
+      ANTHROPIC_MAX_TOKENS:
+      ANTHROPIC_THINKING:
+      ANTHROPIC_THINKING_BUDGET_TOKENS:
+      ANTHROPIC_EFFORT:
+      PUBLIC_BASE_URL:
+      AGENT_MAX_RUN_SEC:
+      NUXT_ADD_DEBUG_LOGS:
+      MAX_CONTINUATIONS:
+      PORT:
+      MAX_INPUT_BYTES:
+      AGENT_IDLE_TIMEOUT_SEC:
