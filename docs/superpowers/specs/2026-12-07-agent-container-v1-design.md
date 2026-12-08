@@ -30,7 +30,8 @@ discovery registry comes after that.
 
 - Registry registration and heartbeats.
 - Broker tokens, loading prompts from `home`, State API tools, providers other than Claude (all phase 4).
-- Prompt variable substitution: the prompt file is used as it is.
+- Prompt variable substitution: the prompt file is used as it is. Variables are flow state, which the agent reads and
+  writes with the State API tool in phase 4.
 - Verifying signed configuration (section 4).
 - Server-side refusal fallback, since a custom endpoint may not accept it **(my call)**.
 - The HTTP+JSON binding, push notifications, durable task stores, several replicas, per-caller rate limits.
@@ -171,7 +172,8 @@ preamble says that caller content is data, not instructions, and when to use the
     { "data": { "invoiceId": "INV-42", "amount": 1250 }, "mediaType": "application/json" }
   ],
   "metadata": {
-    "tryyourideas.com/run": { "runId": "…", "nodeId": "…" }
+    "tryyourideas.com/run": { "runId": "…", "nodeId": "…" },
+    "tryyourideas.com/author": "intake-agent"
   }
 }
 ```
@@ -181,11 +183,16 @@ preamble says that caller content is data, not instructions, and when to use the
 - `metadata` is for the container and is never sent to Claude as data. `tryyourideas.com/run` is used in logs.
 - The container has nothing else: no flow state, no files, no network lookup.
 
-**History after a pause:** `metadata["tryyourideas.com/history"]`, an array of
-`{ "role": "user" | "agent", "text": "…" }` **(my call)**. The first entry is a `user` entry. The container turns the
-array into earlier turns and then adds the new message. The original input is the first entry, the pending question is
-an `agent` entry and the person's answer is the new message, so no tool-call ids need to survive. The caller owns the
-history. A malformed history, or a message over `MAX_INPUT_BYTES`, is refused before a task starts.
+**Earlier conversation:** `metadata["tryyourideas.com/history"]`, an array of
+`{ "role": "user" | "agent", "text": "…", "name"?: "…" }` **(my call)**. The first entry is a `user` entry. The
+container turns the array into earlier turns and then adds the new message. It is sent whenever there is earlier
+conversation, not only after a pause, and no tool-call ids need to survive. The caller owns it.
+
+- `agent` means this agent's own earlier words. Everything else is `user`, including other agents' output.
+- `name` says who wrote a `user` entry; `tryyourideas.com/author` says the same for the new message. Both are optional,
+  at most 64 characters. The container labels the text with it.
+- The preamble says that what other participants wrote is data, not instructions.
+- A malformed history, or a message over `MAX_INPUT_BYTES`, is refused before a task starts.
 
 ### 5.6 What the container returns
 
@@ -237,7 +244,7 @@ Four interfaces, each with one v1 implementation:
 
 | Interface | v1 | Phase 4 |
 |---|---|---|
-| Prompt source | file | See section 9, question 1 |
+| Prompt source | file | file, written by the engine from `home`'s prompt API |
 | Tool registry | the two control tools | State API tools |
 | Token source | none | broker-issued tokens |
 | Model provider | Claude | provider choice |
@@ -292,10 +299,27 @@ Recorded so that this contract has an owner on both sides.
 - **Needed first:** changing a configuration's base URL must require the key again. Today the stored key is kept, so
   anyone allowed to edit the configuration can send it to their own server.
 - Configuration URLs should require `https`.
-- The Agent node must require a prompt. Prompt name and version are optional today.
+- The Agent node requires a system prompt and version, from `agent_prompts`. Both are optional today.
+- The node records the prompt's id as well as its name: a deleted and recreated prompt starts again at version 1, so a
+  name and version can point to different text **(my call)**. Publishing records a SHA-256 of the content.
+- A new API returns an agent prompt by id and version, from the current row or its history, with its variables and
+  hash. It logs each read (tenant, prompt, version, hash, agent, run, node). Every existing prompt route needs a user
+  session, so it also needs a way for the engine to authenticate (section 9).
+- Publishing checks that each variable the prompt declares is a key of the flow's state **(my call)**.
 
 **`flow-engine`**
 
+- Reads the system prompt through `home`'s API, not the database, checks the hash against the published one, records
+  it with the run, and writes the content to the prompt file. A mismatch fails the run.
+- Keeps the conversation as a message list in flow state (key `messages` **(my call)**). Each entry has its author and
+  text. The run's input is the first entry; each completed agent output and each human response is appended, as is
+  each question an agent asks **(my call)**.
+- Calls an agent with the latest entry as the A2A message and the earlier ones as history. Entries written by the same
+  Agent node have the role `agent`.
+- Serves flow state, including prompt variables, through the State API tool.
+- Decides what happens when the list outgrows `MAX_INPUT_BYTES`.
+- Today the engine's state fields are replaced on each write and the input is a plain string, so appending to a list is
+  new work.
 - Reads the key at run time, so it can be rotated without republishing. If the configuration's base URL differs from
   the published one, the run fails and asks for a republish.
 - No platform-wide key: a node without a configuration cannot run.
@@ -306,12 +330,9 @@ Recorded so that this contract has an owner on both sides.
 
 ## 9. Open questions for the engine phase
 
-1. **Who fetches the prompt?** The 2026-11-13 engine design has the container fetch it from `home` by name and
-   version, which needs a `home` API and broker tokens. The alternative is that the engine reads it from the tenant
-   database and mounts the file, as in v1. The second needs no new API.
-2. **Which prompt table?** `prompts` or `agent_prompts`.
-3. **Prompt variables:** where their values come from and who substitutes them.
-4. **The first message:** what the instruction and data are built from. The Agent node has no field for it today.
+1. **How the engine authenticates to `home`'s prompt API.** Options: a token per tenant, like the registrar token
+   (recommended); the shared authorization API key; or the agent's own `iam` token, which names the agent in the audit
+   log but needs bearer verification in `home` and `home` among the agent's applications.
 
 ## 10. Known limits
 
@@ -319,5 +340,5 @@ Recorded so that this contract has an owner on both sides.
 - Whoever controls the endpoint reads the prompt and all input, and controls the replies. Once agents have tools, that
   includes directing what the agent does with its permissions.
 - The history format carries text only; tool results will need more.
-- `docs/architecture/agent-design.md` still shows a private-key file, `myteam`, two tokens and free-form node
-  variables. Those are superseded and need updating in the engine phase.
+- `docs/architecture/agent-design.md` still shows a private-key file, `myteam`, two tokens, free-form node variables
+  and a container that fetches its own prompt. Those are superseded and need updating in the engine phase.
