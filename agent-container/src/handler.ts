@@ -2,6 +2,7 @@ import type { AgentCard, Message, SendMessageRequest, StreamResponse, Task } fro
 import { RequestMalformedError, UnsupportedOperationError } from '@a2a-js/sdk/errors'
 import { DefaultRequestHandler, InMemoryTaskStore, type AgentExecutor, type ServerCallContext } from '@a2a-js/sdk/server'
 import { parseIncoming } from './conversation.js'
+import type { Logger } from './log.js'
 
 const unsupported = () => new UnsupportedOperationError('this agent does not support the operation')
 
@@ -15,13 +16,23 @@ export class OneTaskHandler extends DefaultRequestHandler {
   constructor(
     card: AgentCard,
     executor: AgentExecutor,
-    private readonly options: { maxInputBytes: number; isStopping(): boolean },
+    private readonly options: { maxInputBytes: number; isStopping(): boolean; log: Logger },
   ) {
     super(card, new InMemoryTaskStore(), executor)
   }
 
-  // No `await` between the check and the mark, so two messages cannot both pass.
   private admit(message: Message | undefined): void {
+    try {
+      this.check(message)
+    } catch (error) {
+      // These reasons are fixed text and never quote what was sent.
+      this.options.log.warn('message refused', { errorName: (error as Error).name, reason: (error as Error).message })
+      throw error
+    }
+  }
+
+  // No `await` between the check and the mark, so two messages cannot both pass.
+  private check(message: Message | undefined): void {
     if (this.options.isStopping()) throw new UnsupportedOperationError('the agent is stopping')
     if (this.accepted || message?.taskId) throw new UnsupportedOperationError('this agent runs one task only')
     if (!message?.messageId) throw new RequestMalformedError('a message with a messageId is required')

@@ -201,3 +201,12 @@ describe('.env.example', () => {
     expect(run).toThrow(expect.objectContaining({ status: 1 }))
   })
 })
+
+describe('files a person creates by following the README', () => {
+  const root = new URL('..', import.meta.url).pathname
+
+  it.each(['run/api-key', 'run/run-secret', 'run/system-prompt'])('%s is kept out of git and the image build', (file) => {
+    expect(() => execFileSync('git', ['check-ignore', '-q', '--no-index', file], { cwd: root })).not.toThrow()
+    expect(readFileSync(join(root, '.dockerignore'), 'utf-8').split('\n')).toContain('run')
+  })
+})

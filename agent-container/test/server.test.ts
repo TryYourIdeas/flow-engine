@@ -49,7 +49,8 @@ afterEach(() => {
 
 async function start(run: Run = answer) {
   const spy = vi.fn<Run>(run)
-  const log = createLogger({}, true, () => {})
+  const lines: string[] = []
+  const log = createLogger({}, true, (line) => void lines.push(line))
   const lifecycle = new Lifecycle({ idleTimeoutMs: 60_000, exit: () => {} })
   const executor = new StepExecutor({
     provider: { settings: () => ({ provider: 'anthropic', model: 'm', thinking: null, thinkingBudget: null, effort: null, maxTokens: 1 }), probe: async () => 'ready', run: spy },
@@ -62,13 +63,13 @@ async function start(run: Run = answer) {
     onEnd: () => lifecycle.taskEnded(),
   })
   const card = buildCard(config)
-  const handler = new OneTaskHandler(card, executor, { maxInputBytes: config.maxInputBytes, isStopping: () => lifecycle.isStopping() })
+  const handler = new OneTaskHandler(card, executor, { maxInputBytes: config.maxInputBytes, isStopping: () => lifecycle.isStopping(), log })
   server = createApp({ config, handler, card, lifecycle, log }).listen(0, '127.0.0.1')
   await once(server, 'listening')
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   const call = (method: string, params: unknown) => rpc(base, method, params, { secret: SECRET })
   const json = async (method: string, params: unknown) => (await call(method, params)).json() as Promise<any>
-  return { base, call, json, run: spy, lifecycle }
+  return { base, call, json, run: spy, lifecycle, lines }
 }
 
 describe('the run secret', () => {
@@ -192,6 +193,15 @@ describe('one task per container', () => {
     expect((await json('SendMessage', { message: { role: 'ROLE_USER', messageId: 'r', parts: [{ raw: 'aGk=' }] } })).error.code).toBe(-32005)
     expect((await json('SendMessage', {})).error.code).toBe(-32602)
     expect((await json('SendMessage', textMessage('x'))).result.task.status.state).toBe('TASK_STATE_COMPLETED')
+  })
+
+  it.each(['SendMessage', 'SendStreamingMessage'])('logs why a %s was refused, without its content', async (method) => {
+    const { call, lines } = await start()
+    await (await call(method, textMessage('PRIVATE-TEXT', { metadata: { 'tryyourideas.com/history': 'PRIVATE-HISTORY' } }))).text()
+    const refusals = lines.map((line) => JSON.parse(line)).filter((line) => line.msg === 'message refused')
+    expect(refusals).toHaveLength(1)
+    expect(refusals[0]).toMatchObject({ level: 'warn', errorName: 'RequestMalformedError', reason: 'history is not in the expected form' })
+    expect(lines.join('')).not.toContain('PRIVATE')
   })
 
   it('refuses a message once stopping', async () => {

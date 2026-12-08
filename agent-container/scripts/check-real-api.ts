@@ -6,6 +6,7 @@ import { createClaudeProvider } from '../src/claude/provider.js'
 import type { Config } from '../src/config.js'
 import { createLogger } from '../src/log.js'
 import { controlTools } from '../src/tools.js'
+import { verdict } from './verdict.js'
 
 const apiKey = process.env.ANTHROPIC_API_KEY
 if (!apiKey) {
@@ -21,6 +22,12 @@ const cases = [
     maxTokens: 300,
     thinking: 'adaptive' as const,
     text: 'Think carefully: how many ways can 100 be written as a sum of distinct primes? Then answer.',
+  },
+  {
+    name: 'cut off after thinking',
+    maxTokens: 1500,
+    thinking: 'adaptive' as const,
+    text: 'Think briefly about what to include, then write an essay of at least 3000 words on prime numbers.',
   },
   {
     name: 'cut off in a tool call',
@@ -42,9 +49,7 @@ for (const test of cases) {
   })
   const stops = result.calls.map((call) => call.stopReason)
   const outcome = result.outcome.kind === 'failed' ? result.outcome.code : result.outcome.kind
-  const continued = stops[0] === 'max_tokens' && stops.length > 1 && stops[1] !== null
-  const rejected = result.outcome.kind === 'failed' && result.outcome.code !== 'OUTPUT_TRUNCATED'
-  const verdict = rejected ? 'FAIL' : continued ? 'PASS' : 'INCONCLUSIVE (the response was not cut off)'
-  console.log(`${test.name}: ${verdict} — stop reasons ${JSON.stringify(stops)}, outcome ${outcome}`)
-  if (rejected) process.exitCode = 1
+  const judged = verdict(result)
+  console.log(`${test.name}: ${judged.verdict} (${judged.detail}) — stop reasons ${JSON.stringify(stops)}, outcome ${outcome}`)
+  if (judged.verdict === 'FAIL') process.exitCode = 1
 }

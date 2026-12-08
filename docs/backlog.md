@@ -335,3 +335,67 @@ only when `../home` has it; otherwise it is skipped. Run it where both checkouts
 **Value:** Flows could choose another provider.
 
 **Consequence of not having it:** Only Claude-compatible endpoints work; history and transcripts use its block format.
+
+## Agent container: run the real-API check
+
+**Description:** `npm run check:real-api` in `agent-container/` has not been run; it sends paid requests ([design](superpowers/specs/2026-12-07-agent-container-v1-design.md) §5.6). A continuation whose assistant turn is only thinking is not covered by a case that can force it. (2026-12-08)
+
+**Value:** Confirms that cut-off responses are accepted back.
+
+**Consequence of not having it:** A long answer or tool call cut off by the token limit may fail as an invalid request in production.
+
+## Agent container: workspace architecture documents
+
+**Description:** The container is noted only in this repository's architecture documents, not in `web/docs/architecture`. (2026-12-08)
+
+**Value:** The workspace diagrams show every module.
+
+**Consequence of not having it:** Planning from the workspace diagrams misses the agent image.
+
+## Agent container: refuse a malformed API key at startup
+
+**Description:** A key with non-ASCII characters or spaces passes startup and fails the step as `MODEL_RESPONSE_INVALID`, retryable. Require printable ASCII and exit 78. (2026-12-08)
+
+**Value:** A pasted-key mistake is reported where it happens.
+
+**Consequence of not having it:** The caller retries a configuration mistake and the message points at the model.
+
+## Agent container: log the error code of internal failures
+
+**Description:** An `INTERNAL` failure logs only the error name; add `error.code`, such as `ENOENT`. (2026-12-08)
+
+**Value:** The cause can be found from the logs.
+
+**Consequence of not having it:** A missing prompt file shows only as `Error`.
+
+## Agent container: end the step even if publishing fails
+
+**Description:** In `executor.ts`, call `onEnd` from a `finally`. (2026-12-08)
+
+**Value:** The container always exits when idle.
+
+**Consequence of not having it:** If publishing an event throws, the container stays up until it is removed.
+
+## Agent container: refuse blank text inside a tool result
+
+**Description:** History with an empty text block inside a `tool_result` array is accepted and sent. (2026-12-08)
+
+**Value:** Malformed history is refused before a task starts ([design](superpowers/specs/2026-12-07-agent-container-v1-design.md) §5.5).
+
+**Consequence of not having it:** The step fails as an invalid model request instead.
+
+## Agent container: say how a caller reads the answer
+
+**Description:** The README should say that the parts of `result` are joined with no separator, the last may be empty, and long runs need a caller timeout above 300 s or `GetTask` polling. (2026-12-08)
+
+**Value:** Callers read answers correctly.
+
+**Consequence of not having it:** A caller may show broken text or give up on a long run.
+
+## Agent container: keep the stream alive during long silences
+
+**Description:** Nothing is sent while the model thinks without output. The engine (phase 4, [design](superpowers/specs/2026-12-07-agent-container-v1-design.md)) must allow for it or poll `GetTask`. (2026-12-08)
+
+**Value:** Long steps are not dropped by the caller or a proxy.
+
+**Consequence of not having it:** A caller with a body timeout loses the stream, although the task keeps running.

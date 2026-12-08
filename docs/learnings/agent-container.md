@@ -25,6 +25,10 @@ either is upgraded; each is pinned by a test.
 - A refused request has its id on the error, not on the stream.
 - An `error` event inside a stream is an `APIError` with `type` and no `status`.
 
+## Conversation
+
+- An assistant turn must not end in thinking, which replay can produce after blank text is dropped (found in review).
+
 ## Tests
 
 - A fake endpoint must reject what the real API rejects (blank text, unsigned thinking, a `tool_use` without its
@@ -32,3 +36,5 @@ either is upgraded; each is pinned by a test.
 - Unused scripted replies leak into the next test: call `fake.reset()`.
 - When breaking code on purpose to check a test, make sure the broken code still compiles, or no test runs at all.
 - The "unreadable file" config tests fail when run as root.
+- A check that costs money must say what it proved: a repeated request without the cut-off response once read as a pass.
+  The verdict is a function (`scripts/verdict.ts`) with its own tests.

@@ -56,7 +56,7 @@ function main(): void {
     },
   })
   const card = buildCard(settings)
-  const handler = new OneTaskHandler(card, executor, { maxInputBytes: settings.maxInputBytes, isStopping: () => lifecycle.isStopping() })
+  const handler = new OneTaskHandler(card, executor, { maxInputBytes: settings.maxInputBytes, isStopping: () => lifecycle.isStopping(), log })
   const server = createApp({ config: settings, handler, card, lifecycle, log }).listen(settings.port, (error) => {
     if (error) {
       log.error('cannot listen', { port: settings.port, errorName: error.name, code: (error as NodeJS.ErrnoException).code })

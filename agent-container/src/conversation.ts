@@ -132,6 +132,25 @@ function answerToolCalls(turns: Turn[]): void {
   }
 }
 
+const isThinking = (block: Block) => block.type === 'thinking' || block.type === 'redacted_thinking'
+
+function addTurn(turns: Turn[], role: Turn['role'], content: Block[]): void {
+  if (!content.length) return
+  const previous = turns.at(-1)
+  if (previous?.role === role) previous.content.push(...content)
+  else turns.push({ role, content: [...content] })
+}
+
+/** The endpoint refuses an assistant turn that ends in thinking, so that thinking is left out. */
+function withoutTrailingThinking(turns: Turn[]): Turn[] {
+  const result: Turn[] = []
+  for (const turn of turns) {
+    const end = turn.role === 'assistant' ? turn.content.findLastIndex((block) => !isThinking(block)) + 1 : turn.content.length
+    addTurn(result, turn.role, turn.content.slice(0, end))
+  }
+  return result
+}
+
 export function buildTurns(incoming: Incoming, options: { replayThinking: boolean }): Turn[] {
   const entries: Entry[] = [...incoming.history, { role: 'user', name: incoming.author, content: incoming.content }]
   const turns: Turn[] = []
@@ -144,14 +163,10 @@ export function buildTurns(incoming: Incoming, options: { replayThinking: boolea
         return !isBlankText(block)
       })
       .map((block) => (entry.role === 'user' ? label(block, entry.name) : block))
-    if (!content.length) continue
-
-    const role = entry.role === 'agent' ? 'assistant' : 'user'
-    const previous = turns.at(-1)
-    if (previous?.role === role) previous.content.push(...content)
-    else turns.push({ role, content })
+    addTurn(turns, entry.role === 'agent' ? 'assistant' : 'user', content)
   }
 
-  answerToolCalls(turns)
-  return turns
+  const valid = withoutTrailingThinking(turns)
+  answerToolCalls(valid)
+  return valid
 }

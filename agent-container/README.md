@@ -24,7 +24,7 @@ docker run --rm --read-only -p 8080:8080 \
   agent-container
 ```
 
-The three files must be readable by the image's user, `node` (uid 1000). The run secret needs at least 32 characters
+Run these from `agent-container/`; its `run/` folder is ignored by git and the image build. The three files must be readable by the image's user, `node` (uid 1000). The run secret needs at least 32 characters
 (`openssl rand -hex 32`). The image holds no settings and no secrets. All settings are in [`.env.example`](.env.example).
 
 ## Call it
@@ -53,4 +53,4 @@ npm run test:docker # builds the image and runs it
 ```
 
 `ANTHROPIC_API_KEY=... npm run check:real-api` checks against the real API that cut-off responses are accepted back.
-**It sends paid requests.**
+**It sends paid requests.** `INCONCLUSIVE` means the response was not cut off in a way that got sent back, so that case is still unchecked.

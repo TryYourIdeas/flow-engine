@@ -109,6 +109,25 @@ describe('history', () => {
   })
 })
 
+describe('thinking replay keeps the request valid', () => {
+  it.each([
+    ['only thinking', agent(thinking)],
+    ['thinking and blank text', agent(thinking, redacted, text(' '))],
+  ])('drops an agent turn with %s, even when replaying', (_label, turn) => {
+    expect(turns([{ text: 'b' }], history(user('a'), turn), true)).toEqual([{ role: 'user', content: [text('a'), text('b')] }])
+  })
+
+  it('removes thinking left at the end of an agent turn', () => {
+    const result = turns([{ text: 'b' }], history(user('a'), agent(thinking, text('answer'), redacted)), true)
+    expect(types(result[1])).toEqual(['thinking', 'text'])
+  })
+
+  it('keeps thinking that a later entry of the same turn completes', () => {
+    const result = turns([{ text: 'b' }], history(user('a'), agent(thinking), agent(text('answer'))), true)
+    expect(types(result[1])).toEqual(['thinking', 'text'])
+  })
+})
+
 describe('refused messages', () => {
   const refused = (parts: unknown[], metadata?: Record<string, unknown>, role?: string, max = 1_048_576) => () =>
     parseIncoming(message(parts, metadata, role), max)

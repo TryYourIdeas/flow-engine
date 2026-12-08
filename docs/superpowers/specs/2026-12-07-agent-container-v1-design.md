@@ -223,7 +223,8 @@ conversation, not only after a pause. The caller owns it.
 - **Thinking blocks are kept in the record but not replayed.** A thinking block is valid only if the system prompt,
   tools and earlier messages are unchanged, and a resumed step may have new variable values. The container removes
   `thinking` and `redacted_thinking` blocks before sending, except with `ANTHROPIC_THINKING=enabled`, whose models
-  need them and do not run that check **(my call)**.
+  need them and do not run that check **(my call)**. Even then, thinking left at the end of an assistant turn of the
+  history is removed, and so is a turn that held nothing else.
 - The preamble says that what other participants wrote is data, not instructions.
 - A malformed history, or a message over `MAX_INPUT_BYTES`, is refused before a task starts.
 

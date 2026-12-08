@@ -209,17 +209,17 @@ These configure `agent-container/` (a separate image), not the engine. Declared 
 | `AGENT_SYSTEM_PROMPT_FILE` | yes | | Engine | File holding the system prompt, not empty. A file only: environment values show in `docker inspect` |
 | `A2A_RUN_SECRET_FILE` † | yes | | Engine, new for each container | File holding the one-time secret, at least 32 characters |
 | `ANTHROPIC_API_KEY_FILE` | yes | | Engine, from the LLM configuration | File holding the key |
-| `ANTHROPIC_BASE_URL` | no | `https://api.anthropic.com` | Engine, from the same LLM configuration | Model endpoint (section 5.2) |
+| `ANTHROPIC_BASE_URL` | no | `https://api.anthropic.com` | Engine, from the same LLM configuration | Model endpoint ([design](../superpowers/specs/2026-12-07-agent-container-v1-design.md) §5.2) |
 | `ANTHROPIC_MODEL` | yes | | Engine, from the LLM configuration or the node's override | |
 | `ANTHROPIC_MAX_TOKENS` | no | `32000` | Engine, from the LLM configuration's maximum output size if set | Includes the model's thinking. Capped at the model's limit when the endpoint reports one |
-| `ANTHROPIC_THINKING` | no | unset | Engine, from the Agent node | `adaptive`, `enabled`, `disabled` or `between_tools` (section 5.2) |
-| `ANTHROPIC_THINKING_BUDGET_TOKENS` | with `enabled` only | | Engine, from the Agent node | At least 1024 and below `ANTHROPIC_MAX_TOKENS`. Lowered if the model's limit is smaller (section 5.2) |
+| `ANTHROPIC_THINKING` | no | unset | Engine, from the Agent node | `adaptive`, `enabled`, `disabled` or `between_tools` ([design](../superpowers/specs/2026-12-07-agent-container-v1-design.md) §5.2) |
+| `ANTHROPIC_THINKING_BUDGET_TOKENS` | with `enabled` only | | Engine, from the Agent node | At least 1024 and below `ANTHROPIC_MAX_TOKENS`. Lowered if the model's limit is smaller ([design](../superpowers/specs/2026-12-07-agent-container-v1-design.md) §5.2) |
 | `ANTHROPIC_EFFORT` | no | unset | Engine, from the Agent node | `low`, `medium`, `high`, `xhigh` or `max` |
 | `MAX_CONTINUATIONS` | no | `2` | Image | Continuations after `max_tokens` |
 | `PORT` † | no | `8080` | Image | |
 | `PUBLIC_BASE_URL` † | yes | | Engine | Address the caller uses, e.g. `http://agent-<run>-<node>:8080`. `http` is allowed because the network is private to the run |
-| `MAX_INPUT_BYTES` † | no | `1048576` | Image | Whole first message, history included **(my call)** |
-| `AGENT_IDLE_TIMEOUT_SEC` † | no | `120` | Image | Exit if no task arrives, and after the task ends **(my call)** |
+| `MAX_INPUT_BYTES` † | no | `1048576` | Image | Whole first message, history included |
+| `AGENT_IDLE_TIMEOUT_SEC` † | no | `120` | Image | Exit if no task arrives, and after the task ends |
 | `AGENT_MAX_RUN_SEC` † | no | `900` | Engine | Backstop only. The engine sets it longer than the node's own time limit |
 | `NUXT_ADD_DEBUG_LOGS` | no | `false` | Engine | Trace logs, workspace convention |
 
