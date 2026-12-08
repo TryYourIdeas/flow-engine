@@ -49,4 +49,8 @@ either is upgraded; each is pinned by a test.
   thinking plus text and thinking plus a cut-off tool call. No 400, so the retry without trailing thinking did not run.
 - A tool call cut off by `max_tokens` came back with thinking although no thinking parameter was sent.
 - Accepted is not the same as useful: one such continuation was answered with `stop_reason: refusal`.
+- Cause (`claude-haiku-5-5`, 10 requests): "Continue exactly where you stopped." after a thinking-only turn reads as
+  asking for the reasoning to be written out. `stop_details.category` is `reasoning_extraction`, with no content and no
+  output tokens. Wording that asks for the answer instead is not refused. After cut-off text the same words are fine.
+- Record `stop_details.category` when investigating a refusal; `stop_reason` alone does not say why.
 

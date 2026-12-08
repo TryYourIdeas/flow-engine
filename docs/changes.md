@@ -25,6 +25,8 @@ A2A v1.0. See its [README](../agent-container/README.md), the
   no credentials, query or fragment; assembly moved to `src/agent.ts` so shutdown wiring is tested.
 - Checked against the real Anthropic API on 2026-12-08 (`claude-sonnet-5-5`): cut-off responses are accepted back; one
   continuation after cut-off thinking was answered with a refusal (see the backlog).
+- Traced that refusal on `claude-haiku-5-5`: the continuation wording sent after thinking-only is refused as
+  `reasoning_extraction`. Not yet fixed.
 
 ## 2026-12-07 — PR review fixes
 

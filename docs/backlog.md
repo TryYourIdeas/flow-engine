@@ -336,17 +336,19 @@ only when `../home` has it; otherwise it is skipped. Run it where both checkouts
 
 **Consequence of not having it:** Only Claude-compatible endpoints work; history and transcripts use its block format.
 
-## Agent container: a continuation after cut-off thinking can be refused
+## Agent container: a continuation after cut-off thinking is refused
 
-**Description:** In the real-API check of 2026-12-08 (`claude-sonnet-5-5`), a response cut off while thinking was accepted
-back, but the model answered the continuation with `refusal`, so the step ended as rejected. The question was a harmless
-one about primes. One observation only. A possible cause, not verified, is that "Continue exactly where you stopped."
-after a turn of only thinking reads as a request to reproduce reasoning. Repeat it, log `stop_details`, and try other
-wording or repeating the request without the thinking.
+**Description:** When a response is cut off while still thinking, the follow-up "Continue exactly where you stopped." is
+refused with `stop_details.category: reasoning_extraction`, so the step ends as rejected. Reproduced on
+`claude-haiku-5-5` on 2026-12-08: 3 of 3 refused, and 3 of 3 answered with "Your reply was cut off by the output limit
+before you answered. Carry on with the task and give your answer." Seen once on `claude-sonnet-5-5` too. A reply cut off
+in its text continued correctly with the current wording (2 of 2), so only the thinking-only case needs other wording.
+Fix: in `src/claude/provider.ts`, choose the wording by what is sent back; also log the refusal category, from a list of
+known values ([learnings](learnings/agent-container.md)).
 
 **Value:** A long-thinking step is not rejected for having hit the token limit.
 
-**Consequence of not having it:** Such a step may end `REJECTED` with "The model declined this request.", which is
+**Consequence of not having it:** Such a step ends `REJECTED` with "The model declined this request.", which is
 misleading and is not retried.
 
 ## Agent container: finish the real-API check
