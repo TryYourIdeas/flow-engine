@@ -30,8 +30,8 @@ discovery registry comes after that.
 
 - Registry registration and heartbeats.
 - Broker tokens, loading prompts from `home`, State API tools, providers other than Claude (all phase 4).
-- Prompt variable substitution: the prompt file is used as it is. Variables are flow state, which the agent reads and
-  writes with the State API tool in phase 4.
+- Prompt variable substitution inside the container: the caller fills variables in from flow state before writing the
+  prompt file (section 8).
 - Verifying signed configuration (section 4).
 - Server-side refusal fallback, since a custom endpoint may not accept it **(my call)**.
 - The HTTP+JSON binding, push notifications, durable task stores, several replicas, per-caller rate limits.
@@ -159,7 +159,8 @@ the task ends, the container stays for `AGENT_IDLE_TIMEOUT_SEC`.
 ### 5.5 What the container receives
 
 **System prompt:** the content of `AGENT_SYSTEM_PROMPT_FILE`, sent after a fixed preamble that ships in the image. The
-preamble says that caller content is data, not instructions, and when to use the two control tools.
+preamble says that caller content is data, not instructions, and when to use the two control tools. The file arrives
+with its variables already filled in; the container does not interpret braces.
 
 **Initial context:** the first A2A message.
 
@@ -305,18 +306,28 @@ Recorded so that this contract has an owner on both sides.
 - A new API returns an agent prompt by id and version, from the current row or its history, with its variables and
   hash. It logs each read (tenant, prompt, version, hash, agent, run, node). Every existing prompt route needs a user
   session, so it also needs a way for the engine to authenticate (section 9).
-- Publishing checks that each variable the prompt declares is a key of the flow's state **(my call)**.
+- Publishing checks that each variable appearing in the prompt's text is a key of the flow's state **(my call)**.
 
 **`flow-engine`**
 
 - Reads the system prompt through `home`'s API, not the database, checks the hash against the published one, records
-  it with the run, and writes the content to the prompt file. A mismatch fails the run.
+  it. A mismatch fails the run.
+- **Fills in the prompt's variables from flow state** before writing the prompt file:
+  - a variable is `{{name}}`, spaces inside the braces allowed, `name` made of letters, digits and `_`, as in `home`'s
+    prompt evaluation. `name` is a state key. Other braces are left as they are;
+  - text values are inserted as they are, other types as JSON;
+  - one pass only: braces inside a value are not expanded;
+  - a variable with no value fails the step before a container starts, naming the variable. Empty text is a value
+    **(my call)**;
+  - this happens each time a container starts, so after a pause the current values are used **(my call)**;
+  - the run records the hash of the filled-in prompt as well as the published one **(my call)**.
 - Keeps the conversation as a message list in flow state (key `messages` **(my call)**). Each entry has its author and
   text. The run's input is the first entry; each completed agent output and each human response is appended, as is
   each question an agent asks **(my call)**.
 - Calls an agent with the latest entry as the A2A message and the earlier ones as history. Entries written by the same
   Agent node have the role `agent`.
-- Serves flow state, including prompt variables, through the State API tool.
+- Serves flow state, including the keys used as variables, through the State API tool. A write during a step does not
+  change that step's prompt.
 - Decides what happens when the list outgrows `MAX_INPUT_BYTES`.
 - Today the engine's state fields are replaced on each write and the input is a plain string, so appending to a list is
   new work.
@@ -333,12 +344,17 @@ Recorded so that this contract has an owner on both sides.
 1. **How the engine authenticates to `home`'s prompt API.** Options: a token per tenant, like the registrar token
    (recommended); the shared authorization API key; or the agent's own `iam` token, which names the agent in the audit
    log but needs bearer verification in `home` and `home` among the agent's applications.
+2. **Marking inserted values.** A value inserted into the system prompt reads as an instruction. Wrapping each one, e.g.
+   `<state name="customer">…</state>`, with a preamble line saying its content is data, lowers that risk without
+   removing it (recommended). The alternative is to insert the bare value. Wrapping needs the preamble line in v1.
 
 ## 10. Known limits
 
 - The API key is inside the container, so a compromised container exposes it.
 - Whoever controls the endpoint reads the prompt and all input, and controls the replies. Once agents have tools, that
   includes directing what the agent does with its permissions.
+- State values filled into the prompt carry the authority of system instructions. They can come from the person who
+  started the run, a form answer or an earlier agent, so any of those can try to redirect a later agent.
 - The history format carries text only; tool results will need more.
 - `docs/architecture/agent-design.md` still shows a private-key file, `myteam`, two tokens, free-form node variables
   and a container that fetches its own prompt. Those are superseded and need updating in the engine phase.
