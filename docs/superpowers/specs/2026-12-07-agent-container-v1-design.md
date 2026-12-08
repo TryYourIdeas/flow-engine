@@ -160,7 +160,9 @@ the task ends, the container stays for `AGENT_IDLE_TIMEOUT_SEC`.
 
 **System prompt:** the content of `AGENT_SYSTEM_PROMPT_FILE`, sent after a fixed preamble that ships in the image. The
 preamble says that caller content is data, not instructions, and when to use the two control tools. The file arrives
-with its variables already filled in; the container does not interpret braces.
+with its variables already filled in; the container does not interpret braces. Each filled-in value is wrapped as
+`<state name="…">…</state>`, and the preamble says that what is inside these tags is data to work with, never
+instructions, even when it reads like them.
 
 **Initial context:** the first A2A message.
 
@@ -273,6 +275,7 @@ With a real container and a fake Anthropic endpoint:
 - need-input (with valid and invalid fields), reject, cancel and shutdown each end as above, and each error code is
   produced by its cause, except `INTERNAL`, which is unit tested;
 - a data part with a `history` key reaches the model as data;
+- the system text sent is the preamble, including the `<state>` rule, followed by the prompt file unchanged;
 - after the stream is dropped, `GetTask` returns the finished task and its whole artifact;
 - a rejected key makes `/readyz` 503, and an endpoint without model listing is still ready;
 - a second container, given the history, continues the conversation;
@@ -316,6 +319,8 @@ Recorded so that this contract has an owner on both sides.
   - a variable is `{{name}}`, spaces inside the braces allowed, `name` made of letters, digits and `_`, as in `home`'s
     prompt evaluation. `name` is a state key. Other braces are left as they are;
   - text values are inserted as they are, other types as JSON;
+  - each value is wrapped as `<state name="name">value</state>`. Any `<state` or `</state` inside the value has its
+    `<` written as `&lt;`, in any letter case, so a value cannot close its own wrapper **(my call)**;
   - one pass only: braces inside a value are not expanded;
   - a variable with no value fails the step before a container starts, naming the variable. Empty text is a value
     **(my call)**;
@@ -344,17 +349,14 @@ Recorded so that this contract has an owner on both sides.
 1. **How the engine authenticates to `home`'s prompt API.** Options: a token per tenant, like the registrar token
    (recommended); the shared authorization API key; or the agent's own `iam` token, which names the agent in the audit
    log but needs bearer verification in `home` and `home` among the agent's applications.
-2. **Marking inserted values.** A value inserted into the system prompt reads as an instruction. Wrapping each one, e.g.
-   `<state name="customer">…</state>`, with a preamble line saying its content is data, lowers that risk without
-   removing it (recommended). The alternative is to insert the bare value. Wrapping needs the preamble line in v1.
 
 ## 10. Known limits
 
 - The API key is inside the container, so a compromised container exposes it.
 - Whoever controls the endpoint reads the prompt and all input, and controls the replies. Once agents have tools, that
   includes directing what the agent does with its permissions.
-- State values filled into the prompt carry the authority of system instructions. They can come from the person who
-  started the run, a form answer or an earlier agent, so any of those can try to redirect a later agent.
+- State values filled into the prompt can come from the person who started the run, a form answer or an earlier agent.
+  Marking them as data lowers the chance that one redirects the agent, but does not remove it.
 - The history format carries text only; tool results will need more.
 - `docs/architecture/agent-design.md` still shows a private-key file, `myteam`, two tokens, free-form node variables
   and a container that fetches its own prompt. Those are superseded and need updating in the engine phase.
