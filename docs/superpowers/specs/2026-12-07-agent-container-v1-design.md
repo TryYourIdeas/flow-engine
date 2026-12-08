@@ -21,7 +21,8 @@ discovery registry comes after that.
 
 - Run one agent step: take an input, stream the answer, and end as completed, needing input, rejected, failed or
   canceled.
-- Use the model endpoint, model and API key the flow's designer chose.
+- Use the model endpoint, model, API key and thinking options the flow's designer chose.
+- Return the full record of each step, so model performance can be evaluated later.
 - Continue after a pause in a new container, from the history the caller sends.
 - Accept only the caller that started the container.
 - Leave clear places to plug in the engine features of phase 4.
@@ -105,8 +106,10 @@ must also be known to the engine to call or supervise the container.
 | `ANTHROPIC_API_KEY_FILE` | yes | | Engine, from the LLM configuration | File holding the key |
 | `ANTHROPIC_BASE_URL` | no | `https://api.anthropic.com` | Engine, from the same LLM configuration | Model endpoint (section 5.2) |
 | `ANTHROPIC_MODEL` | yes | | Engine, from the LLM configuration or the node's override | |
-| `ALLOW_INSECURE_BASE_URL` | no | `false` | Tests only, never the engine | Permits an `http` endpoint |
-| `ANTHROPIC_MAX_TOKENS` | no | `32000` | Image | Includes the model's thinking **(my call)** |
+| `ANTHROPIC_MAX_TOKENS` | no | `32000` | Engine, from the LLM configuration's maximum output size if set | Includes the model's thinking. Capped at the model's limit when the endpoint reports one |
+| `ANTHROPIC_THINKING` | no | unset | Engine, from the Agent node | `adaptive`, `enabled`, `disabled` or `between_tools` (section 5.2) |
+| `ANTHROPIC_THINKING_BUDGET_TOKENS` | with `enabled` only | | Engine, from the Agent node | At least 1024 and below `ANTHROPIC_MAX_TOKENS` |
+| `ANTHROPIC_EFFORT` | no | unset | Engine, from the Agent node | `low`, `medium`, `high`, `xhigh` or `max` |
 | `MAX_CONTINUATIONS` | no | `2` | Image | Continuations after `max_tokens` |
 | `PORT` † | no | `8080` | Image | |
 | `PUBLIC_BASE_URL` † | yes | | Engine | Address the caller uses, e.g. `http://agent-<run>-<node>:8080`. `http` is allowed because the network is private to the run |
@@ -121,12 +124,15 @@ A bad or missing setting ends the process with exit code 78, naming the variable
 
 - The three values are the designer's choice: endpoint, model and key. They are not secrets from each other: the
   endpoint receives the key, so both must come from one stored LLM configuration.
-- `ANTHROPIC_BASE_URL` must be `https`, with no user name, password, query or fragment. `http` needs
-  `ALLOW_INSECURE_BASE_URL=true`.
+- `ANTHROPIC_BASE_URL` must be `https`, with no user name, password, query or fragment. There is no override: tests use
+  an `https` fake with a test certificate. An unset variable means the default; an empty one is an error.
 - The client is built with the base URL, key and no auth token **set explicitly**, so that no other `ANTHROPIC_*`
   or proxy variable changes where requests go or what they carry. A test proves it.
-- Requests send only what every Messages API model accepts: no thinking, effort or sampling parameters, and tool
-  choice left automatic.
+- Tool choice is left automatic and no sampling parameters are sent. Thinking and effort are sent only when set:
+  - `ANTHROPIC_THINKING` unset sends no thinking parameter, so the model's own default applies;
+  - `adaptive` also asks for summarized thinking, without which current models return empty thinking text;
+  - `enabled` sends the token budget; `disabled` and `between_tools` send nothing else;
+  - which choices a model accepts is the model's matter. A refused combination is `MODEL_REQUEST_INVALID`.
 - The check is on the form of the URL. Blocking internal addresses is the launcher's network rules (phase 4).
 
 ### 5.3 Endpoints and protocol
@@ -142,10 +148,11 @@ A bad or missing setting ends the process with exit code 78, naming the variable
 The card has one skill, `run_agent_step`, one JSON-RPC interface with `protocolVersion: "1.0"`, `streaming: true`,
 `pushNotifications: false` and a bearer security scheme. It never contains the prompt or the endpoint.
 
-**Readiness.** At startup the container makes one cheap authenticated call to the endpoint (listing models). `/readyz`
-is 503 with `{"code":"MODEL_AUTH_FAILED"}` only when the key is rejected (401 or 403). Any other answer is logged and
-counts as ready, because some gateways do not offer that call **(my call)**. The caller waits for `/readyz` before
-sending.
+**Readiness.** At startup the container asks the endpoint about the configured model, waiting at most 5 seconds. If the
+answer gives the model's output limit, `max_tokens` is capped to it. `/readyz` is 503 with
+`{"code":"MODEL_AUTH_FAILED"}` only on 401. Every other outcome, including 403, an unknown model or a timeout, is
+logged as a warning and counts as ready, because gateways and model aliases make them unreliable **(my call)**. The
+caller waits for `/readyz` before sending.
 
 ### 5.4 One task per container
 
@@ -186,20 +193,40 @@ instructions, even when it reads like them.
 - `metadata` is for the container and is never sent to Claude as data. `tryyourideas.com/run` is used in logs.
 - The container has nothing else: no flow state, no files, no network lookup.
 
-**Earlier conversation:** `metadata["tryyourideas.com/history"]`, an array of
-`{ "role": "user" | "agent", "text": "…", "name"?: "…" }` **(my call)**. The first entry is a `user` entry. The
-container turns the array into earlier turns and then adds the new message. It is sent whenever there is earlier
-conversation, not only after a pause, and no tool-call ids need to survive. The caller owns it.
+**Earlier conversation:** `metadata["tryyourideas.com/history"]`, an array of full messages:
 
-- `agent` means this agent's own earlier words. Everything else is `user`, including other agents' output.
+```json
+[
+  { "role": "user",  "name": "run input", "content": [ { "type": "text", "text": "…" } ] },
+  { "role": "agent", "content": [
+      { "type": "thinking", "thinking": "…", "signature": "…" },
+      { "type": "tool_use", "id": "toolu_…", "name": "request_input", "input": { "question": "…" } } ] }
+]
+```
+
+`content` holds Messages API content blocks: `text`, `thinking`, `redacted_thinking` and `tool_use` for `agent`;
+`text` and `tool_result` for `user`. The first entry is a `user` entry. The history is sent whenever there is earlier
+conversation, not only after a pause. The caller owns it.
+
+- `agent` means this agent's own earlier messages. Everything else is `user`, including other agents' output, of which
+  only the text is sent.
 - `name` says who wrote a `user` entry; `tryyourideas.com/author` says the same for the new message. Both are optional,
   at most 64 characters. The container labels the text with it.
+- **Consecutive turns with the same role are merged** into one before sending, each author's text in its own labelled
+  block. Some endpoints reject two `user` turns in a row.
+- **Every `tool_use` without a result gets one** at the start of the next `user` turn: for `request_input`, that turn's
+  text is the result; for anything else, an error result saying it did not run.
+- **Thinking blocks are kept in the record but not replayed.** A thinking block is valid only if the system prompt,
+  tools and earlier messages are unchanged, and a resumed step may have new variable values. The container removes
+  `thinking` and `redacted_thinking` blocks before sending, except with `ANTHROPIC_THINKING=enabled`, whose models
+  need them and do not run that check **(my call)**.
 - The preamble says that what other participants wrote is data, not instructions.
 - A malformed history, or a message over `MAX_INPUT_BYTES`, is refused before a task starts.
 
 ### 5.6 What the container returns
 
-Streaming order: the task, `WORKING`, artifact chunks, final status. The artifact id is `result` (text).
+Streaming order: the task, `WORKING`, `result` chunks, the `transcript`, final status. The answer is the artifact
+`result` (text).
 
 | Outcome | A2A result |
 |---|---|
@@ -209,7 +236,19 @@ Streaming order: the task, `WORKING`, artifact chunks, final status. The artifac
 | `CancelTask` | `CANCELED`, the model request is aborted |
 | Anything in the error table | `FAILED` |
 
-Only a `COMPLETED` artifact is a result. In every other state the caller discards any streamed text.
+Only a `COMPLETED` `result` is an answer. In every other state the caller discards any streamed text.
+
+**`transcript`.** A second artifact with one `data` part, published before the final status in every end state, and as
+far as possible on shutdown:
+
+- `provider` (`anthropic`), `model`, `thinking`, `effort`, `maxTokens`;
+- `system` and `tools` as sent **(my call)**;
+- `messages`: what this step added, as full messages with every block, including thinking and tool calls, in the
+  history format above;
+- `calls`: per model request, its request id, stop reason, token usage and duration **(my call)**.
+
+The model never returns its raw reasoning: `thinking` holds a summary, empty unless one was requested (section 5.2). A
+transcript contains the prompt and all content, so it is never logged.
 
 **`INPUT_REQUIRED`.** The status message has a `text` part with the question and, optionally, a `data` part:
 
@@ -239,7 +278,9 @@ the question is kept.
 
 **Control tools** `request_input(question, fields?)` and `decline_request(reason)` are offered and never executed.
 They count only when the response ended in order to use a tool, never on a truncated response. After `max_tokens`, the
-response is kept unchanged in the conversation and the model is asked to continue.
+response is kept unchanged in the conversation, any `tool_use` in it is answered with an error `tool_result` saying it
+did not run, and the model is asked to continue. Check against the real API how a response cut off during thinking is
+accepted back.
 
 ### 5.7 Places to plug in phase 4
 
@@ -271,13 +312,17 @@ With a real container and a fake Anthropic endpoint:
   a wrong one, 401; without `A2A-Version: 1.0`, a version error;
 - requests reach the configured endpoint with the configured model and key, and other `ANTHROPIC_*` and proxy
   variables change nothing;
-- an `http` endpoint exits 78 unless `ALLOW_INSECURE_BASE_URL=true`;
+- an `http` or empty endpoint exits 78;
+- thinking and effort reach the request only when set, and `max_tokens` is capped at a reported model limit;
+- two `user` turns in a row arrive merged, each with its author;
+- a response cut off with a `tool_use` in it is continued without a request error;
+- the transcript is returned in every end state with thinking and tool calls, and replayed thinking is not sent back;
 - need-input (with valid and invalid fields), reject, cancel and shutdown each end as above, and each error code is
   produced by its cause, except `INTERNAL`, which is unit tested;
 - a data part with a `history` key reaches the model as data;
 - the system text sent is the preamble, including the `<state>` rule, followed by the prompt file unchanged;
 - after the stream is dropped, `GetTask` returns the finished task and its whole artifact;
-- a rejected key makes `/readyz` 503, and an endpoint without model listing is still ready;
+- a rejected key (401) makes `/readyz` 503; a 403, a 404 or a slow answer still leaves it ready;
 - a second container, given the history, continues the conversation;
 - a second message to one container is refused;
 - logs, card and `docker inspect` show no secret, key or prompt;
@@ -300,10 +345,14 @@ Recorded so that this contract has an owner on both sides.
 - The Agent node selects an **LLM configuration** (`llm_configs`: base URL, model, encrypted key), with an optional
   model override. The key never enters the flow definition.
 - Publishing requires the publisher to have access to that configuration, and records its base URL and model.
+- LLM configurations gain an optional maximum output size.
+- The Agent node gains thinking options: mode, token budget and effort, all optional.
 - **Needed first:** changing a configuration's base URL must require the key again. Today the stored key is kept, so
   anyone allowed to edit the configuration can send it to their own server.
 - Configuration URLs should require `https`.
-- The Agent node requires a system prompt and version, from `agent_prompts`. Both are optional today.
+- The Agent node requires a system prompt and version, from `agent_prompts`. Both are optional today. This is the AI OS
+  table, so these prompts are edited in the AI OS screens and share one name space. An edit makes a new version, so a
+  published flow keeps the one it pinned.
 - The node records the prompt's id as well as its name: a deleted and recreated prompt starts again at version 1, so a
   name and version can point to different text **(my call)**. Publishing records a SHA-256 of the content.
 - A new API returns an agent prompt by id and version, from the current row or its history, with its variables and
@@ -320,14 +369,15 @@ Recorded so that this contract has an owner on both sides.
     prompt evaluation. `name` is a state key. Other braces are left as they are;
   - text values are inserted as they are, other types as JSON;
   - each value is wrapped as `<state name="name">value</state>`. Any `<state` or `</state` inside the value has its
-    `<` written as `&lt;`, in any letter case, so a value cannot close its own wrapper **(my call)**;
+    `<` written as `&lt;`, in any letter case, so a value cannot close its own wrapper;
   - one pass only: braces inside a value are not expanded;
-  - a variable with no value fails the step before a container starts, naming the variable. Empty text is a value
-    **(my call)**;
+  - a variable with no value fails the step before a container starts, naming the variable. Empty text is a value;
   - this happens each time a container starts, so after a pause the current values are used **(my call)**;
   - the run records the hash of the filled-in prompt as well as the published one **(my call)**.
+- Omits `ANTHROPIC_BASE_URL` when the configuration has none.
+- Stores each step's transcript with the run, for later evaluation, and decides who may read it and for how long.
 - Keeps the conversation as a message list in flow state (key `messages` **(my call)**). Each entry has its author and
-  text. The run's input is the first entry; each completed agent output and each human response is appended, as is
+  full content blocks, including thinking and tool calls. The run's input is the first entry; each completed agent output and each human response is appended, as is
   each question an agent asks **(my call)**.
 - Calls an agent with the latest entry as the A2A message and the earlier ones as history. Entries written by the same
   Agent node have the role `agent`.
@@ -357,6 +407,7 @@ Recorded so that this contract has an owner on both sides.
   includes directing what the agent does with its permissions.
 - State values filled into the prompt can come from the person who started the run, a form answer or an earlier agent.
   Marking them as data lowers the chance that one redirects the agent, but does not remove it.
-- The history format carries text only; tool results will need more.
+- The history and transcript use Anthropic's block format; another provider will need a translation.
+- Thinking from earlier steps is not replayed, so a resumed agent does not have its earlier reasoning.
 - `docs/architecture/agent-design.md` still shows a private-key file, `myteam`, two tokens, free-form node variables
   and a container that fetches its own prompt. Those are superseded and need updating in the engine phase.
