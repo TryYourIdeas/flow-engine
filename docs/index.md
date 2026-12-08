@@ -9,6 +9,11 @@ conventions this doc set follows.
 - [`user-guides/features.md`](user-guides/features.md) — what the engine does.
 - [`user-guides/manual.md`](user-guides/manual.md) — running it locally, job lifecycle diagram.
 
+## Agent container
+
+- [`../agent-container/README.md`](../agent-container/README.md) — build, run and call the agent image.
+- [`superpowers/specs/2026-12-07-agent-container-v1-design.md`](superpowers/specs/2026-12-07-agent-container-v1-design.md) — its contract.
+
 ## Project history and status
 
 - [`changes.md`](changes.md) — running changelog, newest first.
