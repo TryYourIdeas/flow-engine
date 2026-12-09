@@ -1,10 +1,20 @@
 import { Injectable } from '@nestjs/common';
 import { Worker } from 'node:worker_threads';
 import * as path from 'node:path';
-import type { WorkerData, WorkerMessage } from './worker-messages.types';
+import type {
+  AgentStepAnswer,
+  AgentStepRequest,
+  WorkerData,
+  WorkerMessage,
+} from './worker-messages.types';
+import type { AgentStepService } from '../agent-runtime/agent-step.service';
+import { AgentStepError } from '../agent-runtime/agent-step.service';
 
 @Injectable()
 export class WorkerRunnerService {
+  /** Absent when the engine is built without Agent node support: such a step answers "not enabled". */
+  constructor(private readonly agentSteps?: AgentStepService) {}
+
   async *run(data: WorkerData): AsyncGenerator<WorkerMessage> {
     const isTs = __filename.endsWith('.ts');
     const workerPath = path.join(
@@ -17,11 +27,75 @@ export class WorkerRunnerService {
       execArgv: isTs ? ['-r', 'ts-node/register'] : [],
     });
 
+    const abort = new AbortController();
+    const inFlight = new Set<Promise<void>>();
+    const answerStep = (request: AgentStepRequest): Promise<void> => {
+      const reply = (answer: AgentStepAnswer) => {
+        try {
+          worker.postMessage(answer);
+        } catch {
+          // The worker is gone: nobody waits for the answer.
+        }
+      };
+      const fail = (message: string, code: string) =>
+        reply({
+          kind: 'agent_step_result',
+          requestId: request.requestId,
+          ok: false,
+          message,
+          code,
+        });
+      if (!this.agentSteps) {
+        fail('agent nodes are not enabled', 'DISABLED');
+        return Promise.resolve();
+      }
+      if (!data.graphId || !data.jobId || data.graphVersion == null) {
+        fail(
+          'agent nodes need a flow version, and this job has none',
+          'NO_FLOW_VERSION',
+        );
+        return Promise.resolve();
+      }
+      return this.agentSteps
+        .run(
+          {
+            schemaName: data.schemaName,
+            jobId: data.jobId,
+            runId: data.runId,
+            graphId: data.graphId,
+            graphVersion: data.graphVersion,
+          },
+          request.nodeId,
+          request.state,
+          abort.signal,
+        )
+        .then(
+          (result) =>
+            reply({
+              kind: 'agent_step_result',
+              requestId: request.requestId,
+              ok: true,
+              result,
+            }),
+          (error: unknown) =>
+            // Only a step's own error has a message that is safe to pass on.
+            error instanceof AgentStepError
+              ? fail(error.message, error.code)
+              : fail('the agent step failed unexpectedly', 'INTERNAL'),
+        );
+    };
+
     const messages: WorkerMessage[] = [];
     let resolveNext: (() => void) | null = null;
     let finished = false;
 
-    worker.on('message', (message: WorkerMessage) => {
+    worker.on('message', (message: WorkerMessage | AgentStepRequest) => {
+      if (message.kind === 'agent_step') {
+        const step = answerStep(message);
+        inFlight.add(step);
+        void step.finally(() => inFlight.delete(step));
+        return;
+      }
       messages.push(message);
       if (
         message.kind === 'done' ||
@@ -69,6 +143,10 @@ export class WorkerRunnerService {
         });
       }
     } finally {
+      // The run is over, however it ended: steps still running stop and
+      // remove their containers before the run is reported as finished.
+      abort.abort();
+      await Promise.allSettled([...inFlight]);
       await worker.terminate();
     }
   }

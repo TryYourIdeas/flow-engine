@@ -1,4 +1,5 @@
 import {
+  Inject,
   Logger,
   Module,
   type OnModuleDestroy,
@@ -17,6 +18,13 @@ import { ExecutionOrchestratorService } from './orchestrator/execution-orchestra
 import { AgentLifecycleService } from './agents/agent-lifecycle.service';
 import { IamRegistrarClient } from './iam/registrar-client';
 import { AgentSigner } from './agent-runtime/agent-signer';
+import { AgentStepService } from './agent-runtime/agent-step.service';
+import { startAgentRuntime } from './agent-runtime/agent-runtime-bootstrap';
+import {
+  ContainerLauncher,
+  LauncherError,
+  type ContainerLauncherPort,
+} from './agent-runtime/launcher/container-launcher';
 import { HeartbeatService } from './health/heartbeat.service';
 import { HealthController } from './health/health.controller';
 
@@ -43,7 +51,48 @@ const tenantDbFactory = new TenantDbFactory(connectionString);
       provide: JobClaimService,
       useFactory: () => new JobClaimService(tenantDbFactory),
     },
-    WorkerRunnerService,
+    {
+      provide: ContainerLauncher,
+      useFactory: (config: EngineConfig): ContainerLauncherPort =>
+        config.agent
+          ? new ContainerLauncher(config.agent)
+          : {
+              start: () =>
+                Promise.reject(
+                  new LauncherError('agent nodes are not enabled'),
+                ),
+              stop: () => Promise.resolve(),
+              removeLeftovers: () => Promise.resolve(),
+            },
+      inject: [ENGINE_CONFIG],
+    },
+    {
+      provide: AgentStepService,
+      useFactory: (
+        config: EngineConfig,
+        registry: TenantRegistryService,
+        signer: AgentSigner,
+        launcher: ContainerLauncherPort,
+      ) =>
+        new AgentStepService({
+          config,
+          tenantDb: tenantDbFactory,
+          registry,
+          signer,
+          launcher,
+        }),
+      inject: [
+        ENGINE_CONFIG,
+        TenantRegistryService,
+        AgentSigner,
+        ContainerLauncher,
+      ],
+    },
+    {
+      provide: WorkerRunnerService,
+      useFactory: (steps: AgentStepService) => new WorkerRunnerService(steps),
+      inject: [AgentStepService],
+    },
     {
       provide: ProgressPublisherService,
       useFactory: () => new ProgressPublisherService(pool),
@@ -92,11 +141,19 @@ export class AppModule implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(AppModule.name);
   private stopping = false;
 
-  constructor(private readonly orchestrator: ExecutionOrchestratorService) {}
+  private instanceLock: { release(): void } | null = null;
+
+  constructor(
+    private readonly orchestrator: ExecutionOrchestratorService,
+    @Inject(ENGINE_CONFIG) private readonly config: EngineConfig,
+    @Inject(ContainerLauncher) private readonly launcher: ContainerLauncherPort,
+  ) {}
 
   // Two independent loops: a lifecycle job waiting on a slow iam must not
   // delay anyone's runs.
-  onModuleInit() {
+  async onModuleInit() {
+    // Throws when another engine holds this instance name: start-up fails.
+    this.instanceLock = await startAgentRuntime(this.config, this.launcher);
     void this.pollLoop('poll loop', () => this.orchestrator.processNext());
     void this.pollLoop('lifecycle loop', () =>
       this.orchestrator.processNextLifecycle(),
@@ -105,6 +162,7 @@ export class AppModule implements OnModuleInit, OnModuleDestroy {
 
   async onModuleDestroy() {
     this.stopping = true;
+    this.instanceLock?.release();
     await pool.end();
     await tenantDbFactory.closeAll();
   }

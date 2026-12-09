@@ -2,10 +2,63 @@ import { parentPort, workerData } from 'node:worker_threads';
 import { PostgresSaver } from '@langchain/langgraph-checkpoint-postgres';
 import { GraphInterpreter } from '../graph/graph-interpreter';
 import { FakeLlmProvider } from '../graph/fake-llm-provider';
-import type { WorkerData, WorkerMessage } from './worker-messages.types';
+import { randomUUID } from 'node:crypto';
+import type { AgentStepPort } from '../graph/agent-step.port';
+import type {
+  AgentStepAnswer,
+  AgentStepRequest,
+  WorkerData,
+  WorkerMessage,
+} from './worker-messages.types';
 
 function post(message: WorkerMessage) {
   parentPort!.postMessage(message);
+}
+
+/**
+ * The Agent node step needs the main thread (database, secrets, Docker): ask
+ * it by message and wait for the answer with the same request id.
+ */
+function createAgentStepPort(): { port: AgentStepPort; close(): void } {
+  const pending = new Map<
+    string,
+    { nodeId: string; resolve: (r: never) => void; reject: (e: Error) => void }
+  >();
+  const onMessage = (answer: AgentStepAnswer) => {
+    if (answer.kind !== 'agent_step_result') return;
+    const waiting = pending.get(answer.requestId);
+    if (!waiting) return;
+    pending.delete(answer.requestId);
+    if (answer.ok) {
+      waiting.resolve(answer.result as never);
+    } else {
+      waiting.reject(
+        new Error(
+          `Agent node "${waiting.nodeId}" failed: ${answer.message} (${answer.code})`,
+        ),
+      );
+    }
+  };
+  parentPort!.on('message', onMessage);
+  return {
+    port: {
+      run: (nodeId, state) =>
+        new Promise((resolve, reject) => {
+          const requestId = randomUUID();
+          pending.set(requestId, { nodeId, resolve, reject });
+          const request: AgentStepRequest = {
+            kind: 'agent_step',
+            requestId,
+            nodeId,
+            state,
+          };
+          parentPort!.postMessage(request);
+        }),
+    },
+    close: () => {
+      parentPort!.off('message', onMessage);
+    },
+  };
 }
 
 async function main() {
@@ -26,7 +79,12 @@ async function main() {
   // end-to-end testable without a real provider dependency. Swapping in a
   // real LlmProviderPort implementation (keyed by node.data.provider) is a
   // follow-up task, not part of this plan.
-  const interpreter = new GraphInterpreter(new FakeLlmProvider(), checkpointer);
+  const agentSteps = createAgentStepPort();
+  const interpreter = new GraphInterpreter(
+    new FakeLlmProvider(),
+    checkpointer,
+    agentSteps.port,
+  );
 
   try {
     let waiting: Extract<WorkerMessage, { kind: 'waiting_for_input' }> | null =
@@ -62,6 +120,8 @@ async function main() {
       kind: 'error',
       message: err instanceof Error ? err.message : String(err),
     });
+  } finally {
+    agentSteps.close();
   }
 }
 

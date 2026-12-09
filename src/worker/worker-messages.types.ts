@@ -2,6 +2,17 @@ import type {
   GraphDefinition,
   FormField,
 } from '../graph/graph-definition.types';
+import type { AgentStepResult } from '../graph/agent-step.port';
+
+/**
+ * What the main thread needs to run Agent node steps. Present on every job the
+ * orchestrator starts; a job without a flow version cannot run Agent nodes.
+ */
+export interface WorkerJobContext {
+  jobId?: string;
+  graphId?: string;
+  graphVersion?: number | null;
+}
 
 export interface RunJobInput {
   definition: GraphDefinition;
@@ -14,8 +25,42 @@ export interface ResumeJobInput {
 }
 
 export type WorkerData =
-  | ({ kind: 'start'; runId: string; schemaName: string } & RunJobInput)
-  | ({ kind: 'resume'; runId: string; schemaName: string } & ResumeJobInput);
+  | ({
+      kind: 'start';
+      runId: string;
+      schemaName: string;
+    } & WorkerJobContext &
+      RunJobInput)
+  | ({
+      kind: 'resume';
+      runId: string;
+      schemaName: string;
+    } & WorkerJobContext &
+      ResumeJobInput);
+
+/** Worker to main thread: a request to run an Agent node step. Not progress. */
+export interface AgentStepRequest {
+  kind: 'agent_step';
+  requestId: string;
+  nodeId: string;
+  state: Record<string, unknown>;
+}
+
+/** Main thread to worker: the answer to one AgentStepRequest. */
+export type AgentStepAnswer =
+  | {
+      kind: 'agent_step_result';
+      requestId: string;
+      ok: true;
+      result: AgentStepResult;
+    }
+  | {
+      kind: 'agent_step_result';
+      requestId: string;
+      ok: false;
+      message: string;
+      code: string;
+    };
 
 export type WorkerMessage =
   | { kind: 'token'; nodeId: string; token: string }
