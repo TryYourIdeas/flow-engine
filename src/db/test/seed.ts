@@ -153,7 +153,7 @@ async function applyHomeMigrations(
   try {
     await client.query(`SET search_path TO "${schemaName}"`);
     const missing = async (check: string) =>
-      (await client.query(check)).rows[0].missing as boolean;
+      (await client.query<{ missing: boolean }>(check)).rows[0].missing;
     if (await missing(`SELECT to_regclass('llm_configs') IS NULL AS missing`)) {
       await client.query(readMigration('0007_add_llm_configs.sql'));
     }
