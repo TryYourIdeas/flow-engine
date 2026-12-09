@@ -32,6 +32,31 @@ At start it logs the non-secret values (`iamUrl`, `iamClientId`, timeout, attemp
 | `PORT` | `4000` | HTTP port of `GET /health`. |
 | `NUXT_ADD_DEBUG_LOGS` | off | `true` logs each call to `iam` (method, URL, status; never the token) and the closing of a run's waiting rows. |
 
+## Agent nodes
+
+Off by default. Everything below is checked at start only when `AGENT_NODES_ENABLED=true`; with it off an Agent node
+fails the run with `agent nodes are not enabled`. Switch it on **together with** `home`'s `NUXT_AGENT_NODES_ENABLED`
+(see the [deploy order](manual.md#running-agent-nodes)).
+
+| Variable | Required | Default | Description |
+|---|---|---|---|
+| `AGENT_NODES_ENABLED` | | `false` | `true` turns Agent nodes on. |
+| `AGENT_IMAGE` | when enabled | | The agent image to start, by digest or image id (not a moving tag). |
+| `AGENT_DOCKER_SOCKET` | | `/var/run/docker.sock` | Docker Engine socket of this server. |
+| `AGENT_RUN_DIR` | when enabled | | Private folder (mode 0700) for the files each container reads; best on `tmpfs`. |
+| `AGENT_ENGINE_INSTANCE` | | host name | Name of this engine, put on everything it creates. **One process per name on a server**: a second one fails at start. |
+| `AGENT_STEP_TIMEOUT_SEC` | | `300` | Whole step: login, prompt, container and model. |
+| `AGENT_MAX_REPLY_BYTES` | | `262144` | A longer reply fails the step; it is never cut. |
+| `AGENT_MEMORY_BYTES` | | `536870912` | Memory limit of each container. |
+| `AGENT_CPUS` | | `1` | CPU limit of each container. |
+| `AGENT_PIDS_LIMIT` | | `256` | Process limit of each container. |
+| `HOME_TENANT_URL_TEMPLATE` | when enabled | | For example `https://{tenant}.tryyourideas.com`. Must equal the resource URI `home` registered in `iam`; `http` only for `localhost` names. |
+| `IAM_ISSUER` | when enabled | | Audience of the login assertion: `iam`'s issuer. |
+
+The engine refuses to start with agent nodes enabled when it runs as **root**, when a required value is missing, and
+when another engine already runs under the same `AGENT_ENGINE_INSTANCE` on the server. Each message names the variable
+or the instance, never a value. `NUXT_ADD_DEBUG_LOGS=true` also adds trace lines for each step.
+
 Fixed, not configurable: the lifecycle lease (a `running` lifecycle job not updated for 5 minutes is taken over), the
 lease renewal every 30 s, and the 1 s idle delay of both poll loops.
 

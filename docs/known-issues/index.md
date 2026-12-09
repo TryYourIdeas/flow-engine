@@ -51,3 +51,17 @@ returns `FakeLlmProvider`'s canned tokens.
 `node.data.provider`) and select it in the worker instead of the hardcoded fake — not yet
 tracked as a dated backlog item.
 
+## Agent nodes: known limits
+
+**Where**: `src/agent-runtime/`, `src/worker/worker-runner.service.ts`.
+
+- A model configuration deleted by other means, or whose base URL changed, fails every run of the flows that use it
+  until they are published again.
+- One run at a time per engine: a step can hold the others for up to `AGENT_STEP_TIMEOUT_SEC` (5 minutes by default).
+- A run whose engine dies stays `running` (see the first entry); its containers are removed when the engine restarts.
+- A compromised engine server still holds the database login, the tenant secret key and the agent master secret.
+- Rootful Docker: access to the socket is root on that server.
+- The conversation grows with every step; over 1 MB the container refuses it and the step fails.
+- A model endpoint on a private address does not work, because agent networks cannot reach private ranges.
+- `home`'s engine health check assumes one engine address; with several engines it needs a change first.
+

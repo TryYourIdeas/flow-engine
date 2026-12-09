@@ -65,6 +65,19 @@ and subscribe to progress.
 
 See [`manual.md`](manual.md#flow-publishing-and-agent-lifecycle).
 
+## Agent nodes
+
+- An Agent node runs an agent container for one step: signs in to `iam` as the agent, reads the prompt from `home`
+  (`{{variable}}` filled from the run state, escaped), starts the container on its own network with a hardened
+  configuration, calls it over A2A, and removes everything afterwards.
+- The agents see one conversation: run input, form answers and earlier agents' replies. Replies stream as progress
+  messages and become the run's `output`.
+- Failures end the run with the node and a code; nothing sensitive is stored or logged.
+- Off by default, behind `AGENT_NODES_ENABLED`; refuses to run as root; one engine per instance name per server.
+- `scripts/check-agent-network.sh` checks the firewall rules from a container.
+
+See [`manual.md`](manual.md#running-agent-nodes) and [`config.md`](config.md#agent-nodes).
+
 ## Agent container (`agent-container/`)
 
 An image that runs one agent step with Claude over A2A v1.0. The engine does not start it yet.
