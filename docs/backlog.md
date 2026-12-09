@@ -410,3 +410,67 @@ inconclusive because the model did not think; the cut-off case covered it. (2026
 **Value:** Long steps are not dropped by the caller or a proxy.
 
 **Consequence of not having it:** A caller with a body timeout loses the stream, although the task keeps running.
+
+## Agent execution: per-tenant secrets and engine servers per tenant
+
+**Description:** Give each tenant its own agent master secret and secret encryption key, and let each engine server serve only certain tenants: only their secrets, jobs and database access. (2026-12-08, [design](superpowers/specs/2026-12-08-agent-node-execution-design.md))
+
+**Value:** A leaked secret or a compromised engine server reaches only some tenants.
+
+**Consequence of not having it:** One compromised engine exposes every tenant. Switching later means registering new keys for every published agent.
+
+## Agent execution: pause and resume for agent questions
+
+**Description:** When an agent asks for input, create an inbox task and continue with a new container. (2026-12-08, [design](superpowers/specs/2026-12-08-agent-node-execution-design.md))
+
+**Value:** Agents can ask people for missing information.
+
+**Consequence of not having it:** Such a step fails the run.
+
+## Agent execution: several runs at once per engine
+
+**Description:** The runs loop handles one run at a time. (2026-12-08, [design](superpowers/specs/2026-12-08-agent-node-execution-design.md))
+
+**Value:** A long agent step does not hold up other runs.
+
+**Consequence of not having it:** Runs queue behind one another, up to the step timeout each.
+
+## Agent execution: egress proxy
+
+**Description:** Agent containers reach the internet directly; only firewall rules limit them. (2026-12-08, [design](superpowers/specs/2026-12-08-agent-node-execution-design.md))
+
+**Value:** Destinations are allowlisted and logged.
+
+**Consequence of not having it:** A compromised container can send data to any public address.
+
+## Agent execution: keep each step's full record
+
+**Description:** Store the system text, tools, settings and per-request usage the container returns, with access and retention rules. (2026-12-08, [design](superpowers/specs/2026-12-08-agent-node-execution-design.md))
+
+**Value:** Agent behaviour and cost can be evaluated.
+
+**Consequence of not having it:** Only the conversation messages are kept.
+
+## Agent execution: thinking, effort and output size settings
+
+**Description:** The node and model configuration settings of `ADR-agent-model-configuration` item 6. (2026-12-08, [design](superpowers/specs/2026-12-08-agent-node-execution-design.md))
+
+**Value:** The designer can tune an agent.
+
+**Consequence of not having it:** The model's defaults apply.
+
+## Agent execution: live streaming of replies
+
+**Description:** Publish node output while the graph runs. (2026-12-08, [design](superpowers/specs/2026-12-08-agent-node-execution-design.md))
+
+**Value:** Users see the reply as it is written.
+
+**Consequence of not having it:** The reply appears when the step ends.
+
+## Agent execution: health check with several engines
+
+**Description:** `home` checks one engine address. (2026-12-08, [design](superpowers/specs/2026-12-08-agent-node-execution-design.md))
+
+**Value:** The status shown covers every engine.
+
+**Consequence of not having it:** A dead engine can go unnoticed.
