@@ -230,7 +230,12 @@ export async function sendMessage(o: {
       ] as { code?: unknown } | undefined;
       return {
         state: 'failed',
-        code: typeof error?.code === 'string' ? error.code : null,
+        // The code is container text: only a code-shaped one goes on.
+        code:
+          typeof error?.code === 'string' &&
+          /^[A-Z][A-Z0-9_]{0,63}$/.test(error.code)
+            ? error.code
+            : null,
       };
     }
     default:

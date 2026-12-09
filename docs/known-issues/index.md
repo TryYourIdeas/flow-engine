@@ -62,6 +62,6 @@ tracked as a dated backlog item.
 - A compromised engine server still holds the database login, the tenant secret key and the agent master secret.
 - Rootful Docker: access to the socket is root on that server.
 - The conversation grows with every step; over 1 MB the container refuses it and the step fails.
-- A model endpoint on a private address does not work, because agent networks cannot reach private ranges.
+- A model endpoint on a private address works only if the firewall rules are missing: the rules block agent containers from private ranges, so such an endpoint fails once they are in place. Without them a flow designer's model URL can reach inside the network.
 - `home`'s engine health check assumes one engine address; with several engines it needs a change first.
 

@@ -202,6 +202,24 @@ describe('agent settings', () => {
     expect(agent?.homeTenantUrlTemplate).toBe('http://{tenant}.localhost:3000');
   });
 
+  it.each(['TRUE', 'yes', '1', 'ture'])(
+    'refuses AGENT_NODES_ENABLED=%s instead of silently leaving agent nodes off',
+    (value) => {
+      expect(() =>
+        loadAgentConfig({ ...agentEnv(), AGENT_NODES_ENABLED: value }, 1000),
+      ).toThrow('AGENT_NODES_ENABLED');
+    },
+  );
+
+  it.each(['../x', 'a/b', 'has space', 'x'.repeat(33)])(
+    'refuses the engine instance name %p',
+    (value) => {
+      expect(() =>
+        loadAgentConfig({ ...agentEnv(), AGENT_ENGINE_INSTANCE: value }, 1000),
+      ).toThrow('AGENT_ENGINE_INSTANCE');
+    },
+  );
+
   it('refuses to enable agent nodes as root', () => {
     expect(() => loadAgentConfig(agentEnv(), 0)).toThrow(/AGENT_NODES_ENABLED/);
   });

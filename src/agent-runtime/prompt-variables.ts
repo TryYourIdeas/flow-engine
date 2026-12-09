@@ -26,7 +26,7 @@ export function fillVariables(
   state: Record<string, unknown>,
 ): string {
   return content.replace(VARIABLE, (_match, name: string) => {
-    const value = state[name];
+    const value = Object.hasOwn(state, name) ? state[name] : undefined;
     if (value === undefined) throw new PromptVariableError(name);
     const text = render(value).replace(STATE_TAG, '&lt;$1');
     return `<state name="${name}">${text}</state>`;

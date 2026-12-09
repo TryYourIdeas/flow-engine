@@ -122,18 +122,31 @@ export function loadAgentConfig(
   env: NodeJS.ProcessEnv,
   uid: number | undefined = process.getuid?.(),
 ): AgentConfig | null {
-  if (env.AGENT_NODES_ENABLED?.trim() !== 'true') return null;
+  const enabled = env.AGENT_NODES_ENABLED?.trim() ?? '';
+  if (enabled !== '' && enabled !== 'true' && enabled !== 'false') {
+    // A typo must not silently leave agent nodes off.
+    throw new ConfigError('AGENT_NODES_ENABLED', 'must be true or false');
+  }
+  if (enabled !== 'true') return null;
   if (uid === 0) {
     throw new ConfigError(
       'AGENT_NODES_ENABLED',
       'cannot be enabled while the engine runs as root',
     );
   }
+  const instance = env.AGENT_ENGINE_INSTANCE?.trim() || hostname();
+  if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/.test(instance)) {
+    // It becomes part of folder, network and container names.
+    throw new ConfigError(
+      'AGENT_ENGINE_INSTANCE',
+      'must be 1 to 32 letters, digits, - or _',
+    );
+  }
   return {
     image: required(env, 'AGENT_IMAGE'),
     dockerSocket: env.AGENT_DOCKER_SOCKET?.trim() || '/var/run/docker.sock',
     runDir: required(env, 'AGENT_RUN_DIR'),
-    instance: env.AGENT_ENGINE_INSTANCE?.trim() || hostname(),
+    instance,
     stepTimeoutSec: positiveInt(env, 'AGENT_STEP_TIMEOUT_SEC', 300),
     maxReplyBytes: positiveInt(env, 'AGENT_MAX_REPLY_BYTES', 262144),
     memoryBytes: positiveInt(env, 'AGENT_MEMORY_BYTES', 536870912),

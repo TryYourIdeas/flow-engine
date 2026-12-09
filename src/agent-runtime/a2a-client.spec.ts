@@ -197,6 +197,21 @@ describe('sendMessage', () => {
       state: 'failed',
       code: 'MODEL_UNAVAILABLE',
     });
+    handler = (_q, res) =>
+      reply(
+        res,
+        rpcResult({
+          status: {
+            state: 'TASK_STATE_FAILED',
+            message: {
+              metadata: {
+                'tryyourideas.com/error': { code: 'the prompt says: SECRET' },
+              },
+            },
+          },
+        }),
+      );
+    expect(await call()).toEqual({ state: 'failed', code: null });
   });
 
   it('keeps the reason of a rejection out of the result', async () => {

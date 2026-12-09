@@ -1,5 +1,16 @@
 import { fillVariables, PromptVariableError } from './prompt-variables';
 
+describe('fillVariables inherited names', () => {
+  it.each(['__proto__', 'constructor', 'toString'])(
+    'treats {{%s}} as a variable without a value',
+    (name) => {
+      expect(() => fillVariables(`{{${name}}}`, {})).toThrow(
+        PromptVariableError,
+      );
+    },
+  );
+});
+
 describe('fillVariables', () => {
   it('wraps each value in a state tag', () => {
     expect(
