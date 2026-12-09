@@ -1,4 +1,4 @@
-import { ConfigError, loadConfig } from './config';
+import { ConfigError, loadAgentConfig, loadConfig } from './config';
 
 const MASTER = 'a'.repeat(64);
 const TENANT = 'b'.repeat(64);
@@ -119,5 +119,90 @@ describe('loadConfig', () => {
         expect(message).not.toContain(secret);
       }
     }
+  });
+});
+
+describe('agent settings', () => {
+  const agentEnv = (): NodeJS.ProcessEnv => ({
+    ...validEnv(),
+    AGENT_NODES_ENABLED: 'true',
+    AGENT_IMAGE: 'sha256:abc',
+    AGENT_RUN_DIR: '/run/agents',
+    HOME_TENANT_URL_TEMPLATE: 'https://{tenant}.example.com',
+    IAM_ISSUER: 'https://iam.example.com',
+  });
+
+  it.each([undefined, 'false', ''])(
+    'is null and reads no agent setting when AGENT_NODES_ENABLED is %p',
+    (value) => {
+      const env = { ...validEnv(), AGENT_NODES_ENABLED: value };
+      expect(loadConfig(env).agent).toBeNull();
+      expect(loadAgentConfig(env, 1000)).toBeNull();
+    },
+  );
+
+  it('applies the defaults when enabled', () => {
+    const agent = loadConfig(agentEnv()).agent!;
+    expect(agent).toMatchObject({
+      image: 'sha256:abc',
+      dockerSocket: '/var/run/docker.sock',
+      runDir: '/run/agents',
+      stepTimeoutSec: 300,
+      maxReplyBytes: 262144,
+      memoryBytes: 536870912,
+      cpus: 1,
+      pidsLimit: 256,
+      homeTenantUrlTemplate: 'https://{tenant}.example.com',
+      iamIssuer: 'https://iam.example.com',
+    });
+    expect(agent.instance.length).toBeGreaterThan(0);
+  });
+
+  it('keeps the existing required settings required when disabled', () => {
+    const env = validEnv();
+    delete env.AGENT_KEY_MASTER_SECRET;
+    expect(() => loadConfig(env)).toThrow(/AGENT_KEY_MASTER_SECRET/);
+  });
+
+  it.each([
+    'AGENT_IMAGE',
+    'AGENT_RUN_DIR',
+    'HOME_TENANT_URL_TEMPLATE',
+    'IAM_ISSUER',
+  ])('names %s when it is missing', (name) => {
+    const env = agentEnv();
+    delete env[name];
+    expect(() => loadAgentConfig(env, 1000)).toThrow(ConfigError);
+    expect(() => loadAgentConfig(env, 1000)).toThrow(name);
+  });
+
+  it.each([
+    ['HOME_TENANT_URL_TEMPLATE', 'https://tenants.example.com'],
+    ['HOME_TENANT_URL_TEMPLATE', 'http://{tenant}.example.com'],
+    ['AGENT_STEP_TIMEOUT_SEC', '0'],
+  ])('refuses %s=%s, naming the variable and not the value', (name, value) => {
+    let message = '';
+    try {
+      loadAgentConfig({ ...agentEnv(), [name]: value }, 1000);
+    } catch (e) {
+      message = (e as Error).message;
+    }
+    expect(message).toContain(name);
+    expect(message).not.toContain(value);
+  });
+
+  it('accepts http for a localhost name', () => {
+    const agent = loadAgentConfig(
+      {
+        ...agentEnv(),
+        HOME_TENANT_URL_TEMPLATE: 'http://{tenant}.localhost:3000',
+      },
+      1000,
+    );
+    expect(agent?.homeTenantUrlTemplate).toBe('http://{tenant}.localhost:3000');
+  });
+
+  it('refuses to enable agent nodes as root', () => {
+    expect(() => loadAgentConfig(agentEnv(), 0)).toThrow(/AGENT_NODES_ENABLED/);
   });
 });

@@ -10,7 +10,7 @@ async function bootstrap() {
     const config = loadConfig();
     // Log only non-secret values.
     logger.log(
-      `config ok: iamUrl=${config.iamUrl} iamClientId=${config.iamClientId} iamHttpTimeoutMs=${config.iamHttpTimeoutMs} lifecycleMaxAttempts=${config.lifecycleMaxAttempts} lifecycleRetireMaxAttempts=${config.lifecycleRetireMaxAttempts}`,
+      `config ok: iamUrl=${config.iamUrl} iamClientId=${config.iamClientId} iamHttpTimeoutMs=${config.iamHttpTimeoutMs} lifecycleMaxAttempts=${config.lifecycleMaxAttempts} lifecycleRetireMaxAttempts=${config.lifecycleRetireMaxAttempts} agentNodes=${config.agent ? `enabled agentInstance=${config.agent.instance} agentImage=${config.agent.image}` : 'disabled'}`,
     );
   } catch (err) {
     if (err instanceof ConfigError) {

@@ -1,3 +1,5 @@
+import { hostname } from 'node:os';
+
 /**
  * Boot-time configuration for flow-engine. `loadConfig` validates every
  * variable and throws a ConfigError naming the offending variable. Error
@@ -16,6 +18,25 @@ export interface EngineConfig {
   iamHttpTimeoutMs: number;
   lifecycleMaxAttempts: number;
   lifecycleRetireMaxAttempts: number;
+  /** Null unless AGENT_NODES_ENABLED=true. */
+  agent: AgentConfig | null;
+}
+
+/** Settings for running Agent nodes (design 5.1). */
+export interface AgentConfig {
+  image: string;
+  dockerSocket: string;
+  runDir: string;
+  /** Name of this engine, on everything it creates. One process per name on a server. */
+  instance: string;
+  stepTimeoutSec: number;
+  maxReplyBytes: number;
+  memoryBytes: number;
+  cpus: number;
+  pidsLimit: number;
+  /** e.g. https://{tenant}.tryyourideas.com */
+  homeTenantUrlTemplate: string;
+  iamIssuer: string;
 }
 
 export class ConfigError extends Error {
@@ -74,6 +95,55 @@ function positiveInt(
   return Number(raw);
 }
 
+function homeTemplate(env: NodeJS.ProcessEnv, name: string): string {
+  const value = required(env, name);
+  const reject = () =>
+    new ConfigError(name, 'must be an https URL containing {tenant}');
+  if (!value.includes('{tenant}')) throw reject();
+  let parsed: URL;
+  try {
+    parsed = new URL(value.replaceAll('{tenant}', 'tenant'));
+  } catch {
+    throw reject();
+  }
+  const local =
+    parsed.hostname === 'localhost' || parsed.hostname.endsWith('.localhost');
+  if (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && local)) {
+    throw reject();
+  }
+  return value;
+}
+
+/**
+ * The agent settings, or null when Agent nodes are not enabled (then none of
+ * them is read). `uid` is a parameter so that the root refusal is testable.
+ */
+export function loadAgentConfig(
+  env: NodeJS.ProcessEnv,
+  uid: number | undefined = process.getuid?.(),
+): AgentConfig | null {
+  if (env.AGENT_NODES_ENABLED?.trim() !== 'true') return null;
+  if (uid === 0) {
+    throw new ConfigError(
+      'AGENT_NODES_ENABLED',
+      'cannot be enabled while the engine runs as root',
+    );
+  }
+  return {
+    image: required(env, 'AGENT_IMAGE'),
+    dockerSocket: env.AGENT_DOCKER_SOCKET?.trim() || '/var/run/docker.sock',
+    runDir: required(env, 'AGENT_RUN_DIR'),
+    instance: env.AGENT_ENGINE_INSTANCE?.trim() || hostname(),
+    stepTimeoutSec: positiveInt(env, 'AGENT_STEP_TIMEOUT_SEC', 300),
+    maxReplyBytes: positiveInt(env, 'AGENT_MAX_REPLY_BYTES', 262144),
+    memoryBytes: positiveInt(env, 'AGENT_MEMORY_BYTES', 536870912),
+    cpus: positiveInt(env, 'AGENT_CPUS', 1),
+    pidsLimit: positiveInt(env, 'AGENT_PIDS_LIMIT', 256),
+    homeTenantUrlTemplate: homeTemplate(env, 'HOME_TENANT_URL_TEMPLATE'),
+    iamIssuer: httpUrl(env, 'IAM_ISSUER'),
+  };
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): EngineConfig {
   return {
     databaseUrl: required(env, 'DATABASE_URL'),
@@ -96,5 +166,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): EngineConfig {
       'LIFECYCLE_RETIRE_MAX_ATTEMPTS',
       DEFAULT_LIFECYCLE_RETIRE_MAX_ATTEMPTS,
     ),
+    agent: loadAgentConfig(env),
   };
 }
