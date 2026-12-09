@@ -14,6 +14,12 @@ import type {
   WorkerMessage,
 } from '../worker/worker-messages.types';
 
+class NoFlowVersionError extends Error {
+  constructor() {
+    super('agent nodes need a published flow version');
+  }
+}
+
 @Injectable()
 export class ExecutionOrchestratorService {
   private readonly logger = new Logger(ExecutionOrchestratorService.name);
@@ -91,7 +97,22 @@ export class ExecutionOrchestratorService {
   }
 
   private async processJob(job: ClaimedJob): Promise<void> {
-    const workerInput = this.buildWorkerInput(job);
+    let workerInput: WorkerData;
+    try {
+      workerInput = await this.buildWorkerInput(job);
+    } catch (err) {
+      // Runs are never retried or reclaimed: a run the engine cannot start
+      // is a failed run, whatever the reason, never one left `running`. A
+      // lifecycle job in this lane is a programming error and still rejects.
+      if (job.type !== 'run' && job.type !== 'resume') throw err;
+      const message = err instanceof Error ? err.message : String(err);
+      await this.progressPublisherService.publish(job.id, {
+        kind: 'error',
+        message,
+      });
+      await this.jobClaimService.fail(job.schemaName, job.id, message);
+      return;
+    }
     let alreadyResolved = false;
 
     try {
@@ -145,6 +166,25 @@ export class ExecutionOrchestratorService {
     }
   }
 
+  /**
+   * What the main thread needs to run Agent steps. The flow version is read
+   * only for a definition with an Agent node, so a tenant that has not been
+   * migrated for agents still runs its other flows.
+   */
+  private async jobContext(
+    job: ClaimedJob,
+    definition: RunJobInput['definition'],
+  ): Promise<{ jobId: string; graphId: string; graphVersion: number | null }> {
+    const hasAgents = definition.nodes.some((n) => n.type === 'agent');
+    const graphVersion = hasAgents
+      ? await this.jobClaimService.graphVersionOf(job.schemaName, job.id)
+      : null;
+    if (hasAgents && graphVersion === null) {
+      throw new NoFlowVersionError();
+    }
+    return { jobId: job.id, graphId: job.graphId, graphVersion };
+  }
+
   private resolveAssignee(
     message: Extract<WorkerMessage, { kind: 'waiting_for_input' }>,
     job: ClaimedJob,
@@ -160,7 +200,7 @@ export class ExecutionOrchestratorService {
     return job.userId;
   }
 
-  private buildWorkerInput(job: ClaimedJob): WorkerData {
+  private async buildWorkerInput(job: ClaimedJob): Promise<WorkerData> {
     const runId = job.runId ?? job.id;
     if (job.type === 'run') {
       const { definition, input } = job.input as RunJobInput;
@@ -168,6 +208,7 @@ export class ExecutionOrchestratorService {
         kind: 'start',
         runId,
         schemaName: job.schemaName,
+        ...(await this.jobContext(job, definition)),
         definition,
         input,
       };
@@ -180,6 +221,7 @@ export class ExecutionOrchestratorService {
       kind: 'resume',
       runId,
       schemaName: job.schemaName,
+      ...(await this.jobContext(job, definition)),
       definition,
       resumeValues,
     };

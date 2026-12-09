@@ -9,6 +9,8 @@ conventions this doc set follows.
 - [`user-guides/features.md`](user-guides/features.md) — what the engine does.
 - [`user-guides/manual.md`](user-guides/manual.md) — running it locally, job lifecycle diagram.
 
+- [`learnings/agent-node-engine.md`](learnings/agent-node-engine.md) — running Agent nodes: lessons.
+
 ## Agent container
 
 - [`../agent-container/README.md`](../agent-container/README.md) — build, run and call the agent image.

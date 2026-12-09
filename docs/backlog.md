@@ -410,3 +410,91 @@ inconclusive because the model did not think; the cut-off case covered it. (2026
 **Value:** Long steps are not dropped by the caller or a proxy.
 
 **Consequence of not having it:** A caller with a body timeout loses the stream, although the task keeps running.
+
+## Agent execution: per-tenant secrets and engine servers per tenant
+
+**Description:** Give each tenant its own agent master secret and secret encryption key, and let each engine server serve only certain tenants: only their secrets, jobs and database access. (2026-12-08, [design](superpowers/specs/2026-12-08-agent-node-execution-design.md))
+
+**Value:** A leaked secret or a compromised engine server reaches only some tenants.
+
+**Consequence of not having it:** One compromised engine exposes every tenant. Switching later means registering new keys for every published agent.
+
+## Agent execution: pause and resume for agent questions
+
+**Description:** When an agent asks for input, create an inbox task and continue with a new container. (2026-12-08, [design](superpowers/specs/2026-12-08-agent-node-execution-design.md))
+
+**Value:** Agents can ask people for missing information.
+
+**Consequence of not having it:** Such a step fails the run.
+
+## Agent execution: several runs at once per engine
+
+**Description:** Let one engine run several runs at the same time; the runs loop handles one today. (2026-12-08, [design](superpowers/specs/2026-12-08-agent-node-execution-design.md))
+
+**Value:** A long agent step does not hold up other runs.
+
+**Consequence of not having it:** Runs queue behind one another, up to the step timeout each.
+
+## Agent execution: egress proxy
+
+**Description:** Route agent containers' outbound traffic through a proxy that allows only listed destinations; today only firewall rules limit them. (2026-12-08, [design](superpowers/specs/2026-12-08-agent-node-execution-design.md))
+
+**Value:** Destinations are allowlisted and logged.
+
+**Consequence of not having it:** A compromised container can send data to any public address.
+
+## Agent execution: keep each step's full record
+
+**Description:** Store the system text, tools, settings and per-request usage the container returns, with access and retention rules. (2026-12-08, [design](superpowers/specs/2026-12-08-agent-node-execution-design.md))
+
+**Value:** Agent behaviour and cost can be evaluated.
+
+**Consequence of not having it:** Only the conversation messages are kept.
+
+## Agent execution: thinking, effort and output size settings
+
+**Description:** Let the Agent node set thinking mode, token budget and effort, and a model configuration set a maximum output size (`ADR-agent-model-configuration` item 6). (2026-12-08, [design](superpowers/specs/2026-12-08-agent-node-execution-design.md))
+
+**Value:** The designer can tune an agent.
+
+**Consequence of not having it:** The model's defaults apply.
+
+## Agent execution: live streaming of replies
+
+**Description:** Publish node output while the graph runs. (2026-12-08, [design](superpowers/specs/2026-12-08-agent-node-execution-design.md))
+
+**Value:** Users see the reply as it is written.
+
+**Consequence of not having it:** The reply appears when the step ends.
+
+## Agent execution: health check with several engines
+
+**Description:** Make `home`'s health check cover every engine; it checks one address today. (2026-12-08, [design](superpowers/specs/2026-12-08-agent-node-execution-design.md))
+
+**Value:** The status shown covers every engine.
+
+**Consequence of not having it:** A dead engine can go unnoticed.
+
+## Agent execution: prompt hashes and variable check at publish
+
+**Description:** Record a hash of each published prompt and of each filled-in prompt, fail a run whose prompt no longer matches, and have publishing check that every prompt variable is a state field (container design §8). (2026-12-09, [design](superpowers/specs/2026-12-08-agent-node-execution-design.md))
+
+**Value:** A run can be traced to the exact text the model got, and a missing variable is found at publish.
+
+**Consequence of not having it:** Only the prompt id and version are recorded, and a missing variable fails the run.
+
+## Agent execution: harness image pinned per node
+
+**Description:** Let a flow version record which agent image its nodes run (`agent-design.md` §13). (2026-12-09, [design](superpowers/specs/2026-12-08-agent-node-execution-design.md))
+
+**Value:** A new image does not change how published flows behave.
+
+**Consequence of not having it:** Changing `AGENT_IMAGE` changes every published flow at once.
+
+## Agent execution: model endpoints on private addresses
+
+**Description:** Allow a chosen private model endpoint, such as an internal gateway, through the agent network rules. (2026-12-09, [design](superpowers/specs/2026-12-08-agent-node-execution-design.md))
+
+**Value:** Tenants can use their own or a local model.
+
+**Consequence of not having it:** Only publicly routable endpoints work.

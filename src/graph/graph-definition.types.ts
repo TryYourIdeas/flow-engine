@@ -23,7 +23,14 @@ export interface FormNodeData {
   fields: FormField[];
 }
 
+/** An Agent node: the agent's prompt and model are recorded at publish, not in the definition. */
+export interface AgentNodeData {
+  name: string;
+  description: string;
+}
+
 export type GraphNode =
+  | { id: string; type: 'agent'; data: AgentNodeData }
   | { id: string; type: 'llm'; data: LlmNodeData }
   | { id: string; type: 'form'; data: FormNodeData };
 

@@ -3,7 +3,7 @@ import { createDb } from '../client';
 import { tenants } from '../schema/public';
 import { flowJobs } from '../schema/tenant';
 import { TenantDbFactory } from '../tenantDb';
-import { readFlowVersionsMigration } from './migration-sql';
+import { readMigration } from './migration-sql';
 
 export function testDb() {
   const connectionString =
@@ -71,7 +71,7 @@ export async function ensureTenantSchema(schemaName: string) {
   const { db, pool } = testDb();
   try {
     await createTenantSchemaAndTables(db, schemaName);
-    await applyFlowVersionsMigration(pool, schemaName);
+    await applyHomeMigrations(pool, schemaName);
   } finally {
     await pool.end();
   }
@@ -142,16 +142,29 @@ async function createTenantSchemaAndTables(
   );
 }
 
-// The migration names its tables without a schema, so it needs a connection
-// of its own with search_path pointing at the tenant schema.
-async function applyFlowVersionsMigration(
+// The migrations name their tables without a schema, so they need a connection
+// of its own with search_path pointing at the tenant schema. 0015 is
+// idempotent; the others are applied only when their change is missing.
+async function applyHomeMigrations(
   pool: ReturnType<typeof createDb>['pool'],
   schemaName: string,
 ) {
   const client = await pool.connect();
   try {
     await client.query(`SET search_path TO "${schemaName}"`);
-    await client.query(readFlowVersionsMigration());
+    const missing = async (check: string) =>
+      (await client.query<{ missing: boolean }>(check)).rows[0].missing;
+    if (await missing(`SELECT to_regclass('llm_configs') IS NULL AS missing`)) {
+      await client.query(readMigration('0007_add_llm_configs.sql'));
+    }
+    await client.query(readMigration('0015_flow_versions_agents.sql'));
+    if (
+      await missing(
+        `SELECT NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'agents' AND column_name = 'llm_model') AS missing`,
+      )
+    ) {
+      await client.query(readMigration('0016_agent_runtime.sql'));
+    }
   } finally {
     client.release(true);
   }
@@ -199,6 +212,7 @@ export async function clearTenantSchema(
   await db.execute(sql`DELETE FROM inbox_tasks`);
   await db.execute(sql`DELETE FROM flow_jobs`);
   await db.execute(sql`DELETE FROM agents`);
+  await db.execute(sql`DELETE FROM llm_configs`);
   await db.execute(sql`DELETE FROM flow_builder_graph_versions`);
   await db.execute(sql`DELETE FROM flow_builder_graphs`);
   await db.execute(sql`DELETE FROM profiles`);

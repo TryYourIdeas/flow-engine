@@ -1,12 +1,22 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { CHECKED_IN_MIGRATION, HOME_MIGRATION } from './migration-sql';
+import {
+  TEST_MIGRATIONS,
+  checkedInMigrationPath,
+  homeMigrationPath,
+} from './migration-sql';
 
-const itWithHome = existsSync(HOME_MIGRATION) ? it : it.skip;
-
-describe('checked-in copy of home migration 0015', () => {
-  itWithHome('matches the migration in the sibling home checkout', () => {
-    expect(readFileSync(CHECKED_IN_MIGRATION, 'utf8')).toBe(
-      readFileSync(HOME_MIGRATION, 'utf8'),
-    );
+describe('checked-in copies of home migrations', () => {
+  it.each(TEST_MIGRATIONS)('%s exists in the copy folder', (file) => {
+    expect(existsSync(checkedInMigrationPath(file))).toBe(true);
   });
+
+  it.each(TEST_MIGRATIONS)(
+    "%s equals home's file when home is checked out next to this repo",
+    (file) => {
+      if (!existsSync(homeMigrationPath(file))) return;
+      expect(readFileSync(checkedInMigrationPath(file), 'utf8')).toBe(
+        readFileSync(homeMigrationPath(file), 'utf8'),
+      );
+    },
+  );
 });

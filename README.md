@@ -31,6 +31,7 @@ Validated at boot: the process exits naming the variable that is missing or inva
 |---|---|---|---|
 | `DATABASE_URL` | yes | | `home`'s Postgres database |
 | `AGENT_KEY_MASTER_SECRET` | yes | | 64 hex characters; agent signing keys are derived from it |
+| `AGENT_NODES_ENABLED` | no | `false` | Runs Agent nodes; more `AGENT_*` settings in [`docs/user-guides/config.md`](docs/user-guides/config.md#agent-nodes) |
 | `NUXT_TENANT_SECRET_ENCRYPTION_KEY` | yes | | 64 hex characters; the same value as in `home` |
 | `IAM_URL` | yes | | `http(s)` base URL of `iam` |
 | `IAM_CLIENT_ID` | yes | | `home`'s `iam` client id |

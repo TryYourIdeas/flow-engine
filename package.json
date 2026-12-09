@@ -24,7 +24,8 @@
     "db:migrate": "drizzle-kit migrate",
     "preversion": "npm test",
     "version": "npm run build",
-    "postversion": "./deploy-direct-prod-notes.sh"
+    "postversion": "./deploy-direct-prod-notes.sh",
+    "test:docker": "jest --config ./test/jest-docker.json --runInBand"
   },
   "dependencies": {
     "@langchain/core": "^1.2.9",

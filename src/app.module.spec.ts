@@ -1,5 +1,7 @@
 import { Logger } from '@nestjs/common';
 import { AppModule } from './app.module';
+import type { WorkerRunnerService } from './worker/worker-runner.service';
+import type { EngineConfig } from './config/config';
 import type { ExecutionOrchestratorService } from './orchestrator/execution-orchestrator.service';
 
 // The two poll loops, driven with fake timers and a fake orchestrator. The
@@ -19,6 +21,15 @@ describe('AppModule poll loops', () => {
     };
     const module = new AppModule(
       orchestrator as unknown as ExecutionOrchestratorService,
+      { agent: null } as unknown as EngineConfig,
+      {
+        start: jest.fn(),
+        stop: jest.fn(),
+        removeLeftovers: jest.fn(),
+      },
+      {
+        shutdown: jest.fn().mockResolvedValue(undefined),
+      } as unknown as WorkerRunnerService,
     );
     return { orchestrator, module };
   }
@@ -38,7 +49,7 @@ describe('AppModule poll loops', () => {
   it('keeps polling runs while the lifecycle iteration never returns', async () => {
     const { orchestrator, module } = build(idle, never);
 
-    module.onModuleInit();
+    await module.onModuleInit();
     await jest.advanceTimersByTimeAsync(3000);
 
     expect(orchestrator.processNextLifecycle).toHaveBeenCalledTimes(1);
@@ -48,7 +59,7 @@ describe('AppModule poll loops', () => {
   it('keeps polling lifecycle jobs while a run never returns', async () => {
     const { orchestrator, module } = build(never, idle);
 
-    module.onModuleInit();
+    await module.onModuleInit();
     await jest.advanceTimersByTimeAsync(3000);
 
     expect(orchestrator.processNext).toHaveBeenCalledTimes(1);
@@ -63,7 +74,7 @@ describe('AppModule poll loops', () => {
       ),
     );
 
-    module.onModuleInit();
+    await module.onModuleInit();
     await jest.advanceTimersByTimeAsync(1000);
 
     expect(orchestrator.processNextLifecycle).toHaveBeenCalledTimes(2);

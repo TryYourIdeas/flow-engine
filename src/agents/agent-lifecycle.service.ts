@@ -14,7 +14,8 @@ import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { JobLease, LeaseLostError, type TenantTx } from './job-lease';
 import { describeCause } from '../common/describe-cause';
 import type { EngineConfig } from '../config/config';
-import { deriveAgentKey, keyId, type AgentKey } from '../crypto/agent-keys';
+import type { AgentKey } from '../crypto/agent-keys';
+import type { AgentSigner } from '../agent-runtime/agent-signer';
 import { decryptTenantSecret } from '../crypto/tenant-secret';
 import * as tenantSchema from '../db/schema/tenant';
 import type { TenantDbFactory } from '../db/tenantDb';
@@ -45,10 +46,7 @@ export function retryDelaySeconds(attempt: number): number {
 
 type LifecycleConfig = Pick<
   EngineConfig,
-  | 'agentKeyMasterSecret'
-  | 'tenantSecretKey'
-  | 'lifecycleMaxAttempts'
-  | 'lifecycleRetireMaxAttempts'
+  'tenantSecretKey' | 'lifecycleMaxAttempts' | 'lifecycleRetireMaxAttempts'
 >;
 
 /**
@@ -153,6 +151,7 @@ export class AgentLifecycleService {
     private readonly tenantDbFactory: TenantDbFactory,
     private readonly tenantRegistry: TenantRegistryService,
     private readonly iam: IamRegistrarClient,
+    private readonly signer: AgentSigner,
     private readonly config: LifecycleConfig,
     private readonly options: { heartbeatMs?: number } = {},
   ) {}
@@ -272,14 +271,12 @@ export class AgentLifecycleService {
     if (agent.status === 'retiring' || agent.status === 'retired') {
       throw new LifecycleError('the agent was retired', true, agent);
     }
-    const { publicJwk } = deriveAgentKey({
-      master: this.config.agentKeyMasterSecret,
+    const { publicJwk, kid } = this.signer.publicKeyFor({
       tenantSlug,
       iamName: agent.iamName,
       graphVersion: agent.graphVersion,
       keyVersion: agent.keyVersion,
     });
-    const kid = keyId(publicJwk);
 
     // Recorded first: if the answer is lost, cleanup and retire still find it.
     await ctx.lease.write(async (tx) => {

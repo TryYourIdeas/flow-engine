@@ -62,7 +62,7 @@ discovery registry comes after that.
   the build exclusion can drift, so a check must guard it; and the engine must record which image tag it starts,
   since the repository version does not say whether the image changed.
 - Non-root, works with a read-only root filesystem, nothing secret in the image.
-- Decisions already taken: D1 (no private key in the container), D13 (one network per run),
+- Decisions already taken: D1 (no private key in the container), D13 (one network per run; **amended 2026-12-09: one network per container**),
   `ADR-agent-engine-to-container-secret`, `ADR-agent-model-configuration`. ADRs are in
   `web/docs/architecture/next/adrs`.
 
@@ -371,7 +371,7 @@ Recorded so that this contract has an owner on both sides.
   table, so these prompts are edited in the AI OS screens and share one name space. An edit makes a new version, so a
   published flow keeps the one it pinned.
 - The node records the prompt's id as well as its name: a deleted and recreated prompt starts again at version 1, so a
-  name and version can point to different text **(my call)**. Publishing records a SHA-256 of the content.
+  name and version can point to different text **(my call)**. Publishing records a SHA-256 of the content. **Deferred 2026-12-09:** not in the first slice (see backlog "Agent execution: prompt hashes and variable check at publish").
 - A new API returns an agent prompt by id and version, from the current row or its history, with its variables and
   hash. It logs each read (tenant, prompt, version, hash, agent, run, node). Every existing prompt route needs a user
   session, so it also needs a way for the engine to authenticate (section 9).
@@ -407,7 +407,7 @@ Recorded so that this contract has an owner on both sides.
   the published one, the run fails and asks for a republish.
 - No platform-wide key: a node without a configuration cannot run.
 - Sets only the variables in section 5.1. Free-form variables from a node are not passed through.
-- Creates one secret per container, not per run: a run can start several containers on one network.
+- Creates one secret per container, not per run. **Amended 2026-12-09:** each container also gets its own network, so containers of one run cannot reach each other.
 - Owns the node's time limit, and records the image tag it starts.
 - Network rules allow the configured endpoint and block internal addresses.
 

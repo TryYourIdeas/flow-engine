@@ -2,6 +2,21 @@
 
 Summary of work done, most recent first.
 
+## 2026-12-09 — Agent nodes run
+
+Branch `feat/agent-node-execution`. Design: `docs/superpowers/specs/2026-12-08-agent-node-execution-design.md`; plan:
+`docs/superpowers/plans/2026-12-09-agent-node-engine.md`.
+
+- An Agent node now runs: the engine signs in to `iam`, reads the prompt from `home`, starts the agent image on its own
+  Docker network (read-only root, no capabilities, no new privileges, limits, files mounted read-only), calls it over
+  A2A and removes it. Guarded by `AGENT_NODES_ENABLED`; see [`user-guides/config.md`](user-guides/config.md#agent-nodes).
+- The graph keeps a `messages` conversation channel (only in flows with Agent nodes); the worker asks the main thread
+  for each step through `agent_step` messages.
+- Start-up takes a per-instance lock and removes leftovers of a previous process; progress notifications are cut to
+  fit Postgres' limit (oversize `waiting_for_input` loses its field values, errors are cut to 1,000 characters).
+- Tests against the real image: `npm run test:docker` (not part of `npm test`).
+- New `scripts/check-agent-network.sh` for the firewall rules; docs in [`user-guides/manual.md`](user-guides/manual.md#running-agent-nodes).
+
 ## 2026-12-08 — Agent container: phase 3 exit criteria
 
 Branch `feat/agent-container-phase-3`.

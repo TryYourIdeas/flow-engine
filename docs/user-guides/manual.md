@@ -151,8 +151,9 @@ sequenceDiagram
 - Retirement revokes keys only: the agent records stay in `iam` (and in `home`), and a login with a revoked key is
   refused.
 
-Today a version with Agent nodes cannot be run (`home` answers `422` until the agent container exists), so for such
-versions retirement happens when a newer version is published with no run in progress, or when the flow is archived.
+A version with Agent nodes can be run once Agent nodes are switched on (see below); a deprecated version is retired
+when its last run has ended.
+See [Running Agent nodes](#running-agent-nodes) for what happens once a version with Agent nodes is run.
 
 ### Logs
 
@@ -178,3 +179,97 @@ sequenceDiagram
     A-->>C: result chunks, transcript, final state
     Note over A: exits after the idle timeout
 ```
+
+## Running Agent nodes
+
+An Agent node runs one agent container for one step. The graph runs in a worker thread; the step itself runs in the
+engine's main thread, which signs in to `iam` as the agent, reads the prompt from `home`, starts the container, calls it
+over A2A, and removes it again whatever the outcome.
+
+```mermaid
+sequenceDiagram
+  participant W as Graph worker
+  participant E as Engine (main thread)
+  participant I as iam
+  participant H as home
+  participant D as Docker
+  participant A as Agent container
+  W->>E: agent_step (node, state)
+  E->>I: login with the agent's key
+  E->>H: GET /api/agent-runtime/prompt
+  E->>D: network + container (run folder read-only)
+  E->>A: SendMessage (run secret)
+  A-->>E: reply and transcript
+  E->>D: remove container, network, folder
+  E-->>W: agent_step_result
+```
+
+### Deploy order
+
+1. Migrate the tenants (`home`'s migration `0016_agent_runtime`) **before** the new `home` starts.
+2. Deploy `home`.
+3. Deploy this engine.
+4. Flows with Agent nodes published before this change must be **published again**.
+5. Switch on `NUXT_AGENT_NODES_ENABLED` in `home` and `AGENT_NODES_ENABLED` here **together**, on a test server first,
+   and only after `scripts/check-agent-network.sh` passes there.
+
+### Server set-up (before switching it on)
+
+The code cannot enforce these; do them in this order.
+
+1. A server for the engine with Docker. The engine runs as a **non-root** user that may use Docker (access to the
+   Docker socket is root on that server).
+2. PostgreSQL reachable privately with TLS. The engine's database user gets only what it uses: **no access to
+   `agent_prompts` or `agent_prompt_history`**.
+3. Firewall rules for agent networks, by direction:
+   - **blocked**: connections started by a container to the server itself, to private address ranges (the database
+     included), to link-local addresses and to the cloud metadata service;
+   - **allowed**: connections started by the engine to a container, and their replies; name resolution; public addresses.
+
+   The model configuration's URL is chosen by a flow designer, so without these rules it can point inside. A model
+   endpoint on a private address therefore does not work.
+4. Run the check from the server, after setting the rules:
+
+   ```bash
+   scripts/check-agent-network.sh <image> <database-host:port>
+   ```
+
+   It creates a network like the engine's and prints `PASS` or `FAIL` for: the server, the database, the metadata
+   service and a private address unreachable from a container; a public address and name resolution working; the server
+   reaching a container. Exit code 0 only when every line passes. It removes what it created.
+5. Enough Docker address pools (one network per running step), and the image loaded (`AGENT_IMAGE`).
+6. No cloud role attached to the server.
+7. In `iam`, `home` must be registered with a **resource URI for each tenant** equal to
+   `HOME_TENANT_URL_TEMPLATE` with the tenant filled in. A mismatch shows as `LOGIN_FAILED`.
+
+### What a run looks like
+
+Agents run one after another along the flow's edges; each sees the run input, the form answers and the earlier agents'
+replies as its conversation. The reply of each agent is published as `token` progress messages and is the run's
+`output`. A step that fails ends the run with the node name and a code; the text of the container, the prompt and the
+conversation are never stored or logged. Backlog items for what is not done yet are listed under "Agent execution:" in
+[`../backlog.md`](../backlog.md).
+
+| Code | Meaning | What to do |
+|---|---|---|
+| `DISABLED` | Agent nodes are off here | Switch them on (together with `home`) |
+| `NOT_MIGRATED` | The tenant lacks `0016_agent_runtime` | Migrate the tenant |
+| `NO_FLOW_VERSION` / "need a published flow version" | The run has no published version | Publish the flow |
+| `AGENT_NOT_REGISTERED`, `REPUBLISH_REQUIRED` | The agent was not registered, or no prompt/model was recorded or the model configuration changed | Publish the flow again |
+| `LLM_CONFIG_MISSING` | The model configuration was deleted | Publish again with another one |
+| `LLM_KEY_UNREADABLE` | The key cannot be decrypted | Check `NUXT_TENANT_SECRET_ENCRYPTION_KEY` matches `home`'s |
+| `TENANT_UNKNOWN` | The tenant is not in the registry | Check the tenant registry |
+| `LOGIN_FAILED` | `iam` refused the agent's login | Check the resource URI and the agent's registration |
+| `PROMPT_FETCH_FAILED`, `PROMPT_VERSION_MISMATCH` | `home` refused the prompt, or served another version | Check `home`; publish again |
+| `PROMPT_VARIABLE` | A `{{variable}}` of the prompt has no value | Fix the prompt or the state |
+| `NOT_READY`, `MODEL_AUTH_FAILED`, `UNREACHABLE` | The container did not start, the model refused the key, or it cannot be reached | Check image, firewall and key |
+| `INPUT_REQUIRED` | The agent asked for input (not supported yet) | Change the prompt |
+| `AGENT_REJECTED`, `FAILED`, `CANCELED` | The agent declined, failed or was canceled | See the agent's own code in the message |
+| `REPLY_TOO_LARGE` | The reply exceeded `AGENT_MAX_REPLY_BYTES` | Raise it or shorten the reply |
+| `STEP_TIMEOUT`, `ABORTED` | The step took too long, or the run was stopped | Raise `AGENT_STEP_TIMEOUT_SEC` |
+| `INTERNAL` | Anything unexpected; only the kind of error is kept | Read the engine log |
+
+Logs: one line per step with run, node, agent, container, image, duration and outcome (and the failing call and status
+on failure); trace lines only with `NUXT_ADD_DEBUG_LOGS=true`. At start the engine removes containers, networks and run
+folders a previous process of the same instance left.
+

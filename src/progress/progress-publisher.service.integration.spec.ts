@@ -70,4 +70,41 @@ describe('ProgressPublisherService', () => {
 
     await listener.end();
   });
+
+  it('delivers a waiting_for_input of 7,900 bytes without its values, and a normal one with them', async () => {
+    const listener = new Client({ connectionString });
+    listener.on('error', () => undefined);
+    await listener.connect();
+    await listener.query('LISTEN "run:job-size"');
+    const received: string[] = [];
+    listener.on('notification', (msg) => received.push(msg.payload ?? ''));
+    const waiting = (value: string) => ({
+      kind: 'waiting_for_input' as const,
+      nodeId: 'f',
+      prompt: 'Fill',
+      assigneeMode: 'launcher' as const,
+      fields: [
+        {
+          key: 'a',
+          label: 'A',
+          type: 'string' as const,
+          required: false,
+          value,
+        },
+      ],
+    });
+    const publisher = new ProgressPublisherService(pool);
+    await publisher.publish('job-size', waiting('x'.repeat(7750)));
+    await publisher.publish('job-size', waiting('small'));
+    for (let i = 0; i < 50 && received.length < 2; i += 1) {
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    await listener.end();
+    expect(received).toHaveLength(2);
+    const [big, small] = received.map(
+      (p) => JSON.parse(p) as { fields: Array<Record<string, unknown>> },
+    );
+    expect(big.fields[0]).not.toHaveProperty('value');
+    expect(small.fields[0].value).toBe('small');
+  });
 });

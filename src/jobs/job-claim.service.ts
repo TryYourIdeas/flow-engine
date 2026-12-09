@@ -127,6 +127,24 @@ export class JobClaimService {
     };
   }
 
+  /**
+   * The flow version a run or resume job was created for, or null when it has
+   * none, the job is unknown or the tenant schema has no such column. Read
+   * through to_jsonb like `finish`, and only for jobs that need it, so that an
+   * unmigrated tenant's other runs do not depend on the column.
+   */
+  async graphVersionOf(
+    schemaName: string,
+    jobId: string,
+  ): Promise<number | null> {
+    const db: TenantDb = this.tenantDbFactory.getTenantDb(schemaName);
+    const result = await db.execute<{ graph_version: number | null }>(sql`
+      SELECT (to_jsonb(job.*) ->> 'graph_version')::integer AS graph_version
+      FROM flow_jobs AS job WHERE id = ${jobId}
+    `);
+    return result.rows[0]?.graph_version ?? null;
+  }
+
   async complete(schemaName: string, jobId: string): Promise<void> {
     await this.finish(schemaName, jobId, 'completed');
   }

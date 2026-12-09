@@ -7,7 +7,13 @@ import {
   seedFlowJob,
   clearTenantSchema,
 } from '../test/seed';
-import { agents, flowJobs, graphVersions, tenantConfig } from './tenant';
+import {
+  agents,
+  flowJobs,
+  graphVersions,
+  llmConfigs,
+  tenantConfig,
+} from './tenant';
 
 describe('tenant schema mirror', () => {
   const tenantDbFactory = testTenantDbFactory();
@@ -174,4 +180,59 @@ describe('tenant schema mirror', () => {
       );
     },
   );
+
+  it('stores what an agent runs with and reads its model configuration', async () => {
+    const graphId = await seedGraph(tenantDbFactory, schemaName);
+    await db()
+      .insert(graphVersions)
+      .values({ graphId, version: 1, status: 'published', definition: {} });
+    const [config] = await db()
+      .insert(llmConfigs)
+      .values({
+        name: 'Main',
+        model: 'claude-sonnet-5-5',
+        baseUrl: null,
+        encryptedApiKey: 'iv:tag:cipher',
+      })
+      .returning();
+    const promptId = '33333333-3333-4333-8333-333333333333';
+    await db().insert(agents).values({
+      graphId,
+      graphVersion: 1,
+      nodeId: 'n1',
+      name: 'helper',
+      iamName: 'fabcde-helper',
+      description: 'Helps',
+      profileName: 'p',
+      status: 'registered',
+      promptId,
+      promptVersion: 3,
+      llmConfigId: config.id,
+      llmBaseUrl: 'https://gateway.example.com',
+      llmModel: 'claude-haiku-5-5',
+    });
+
+    const [row] = await db()
+      .select()
+      .from(agents)
+      .where(eq(agents.graphId, graphId));
+    expect(row).toMatchObject({
+      promptId,
+      promptVersion: 3,
+      llmConfigId: config.id,
+      llmBaseUrl: 'https://gateway.example.com',
+      llmModel: 'claude-haiku-5-5',
+    });
+    const [read] = await db()
+      .select()
+      .from(llmConfigs)
+      .where(eq(llmConfigs.id, config.id));
+    expect(read).toMatchObject({
+      name: 'Main',
+      provider: 'anthropic',
+      model: 'claude-sonnet-5-5',
+      baseUrl: null,
+      encryptedApiKey: 'iv:tag:cipher',
+    });
+  });
 });

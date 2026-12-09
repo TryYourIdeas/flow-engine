@@ -40,6 +40,13 @@ class FakeJobClaimService {
   completed: string[] = [];
   failed: Array<{ jobId: string; error: string }> = [];
   waiting: Array<{ jobId: string; runId: string }> = [];
+  versionReads: string[] = [];
+  version: number | null = 4;
+
+  graphVersionOf(_schemaName: string, jobId: string): Promise<number | null> {
+    this.versionReads.push(jobId);
+    return Promise.resolve(this.version);
+  }
 
   enqueue(schemaName: string, job: Partial<ClaimedJob> & { id: string }) {
     const queue = this.pending.get(schemaName) ?? [];
@@ -165,10 +172,14 @@ describe('ExecutionOrchestratorService', () => {
         kind: 'start',
         runId: 'job-1',
         schemaName: 'tenant_a',
+        jobId: 'job-1',
+        graphId: 'graph-1',
+        graphVersion: null,
         definition,
         input: { input: 'hi' },
       },
     ]);
+    expect(claims.versionReads).toEqual([]);
     expect(publisher.published.map((p) => p.message.kind)).toEqual([
       'token',
       'done',
@@ -193,11 +204,95 @@ describe('ExecutionOrchestratorService', () => {
         kind: 'resume',
         runId: 'run-9',
         schemaName: 'tenant_a',
+        jobId: 'job-2',
+        graphId: 'graph-1',
+        graphVersion: null,
         definition,
         resumeValues: { approved: true },
       },
     ]);
     expect(claims.completed).toEqual(['job-2']);
+  });
+
+  describe('Agent nodes', () => {
+    const withAgent: GraphDefinition = {
+      entryNodeId: 'a',
+      nodes: [
+        { id: 'a', type: 'agent', data: { name: 'a', description: 'd' } },
+      ],
+      edges: [],
+      stateSchema: { fields: [] },
+    };
+
+    it.each([
+      ['run', { input: { definition: withAgent, input: { input: 'hi' } } }],
+      [
+        'resume',
+        {
+          type: 'resume' as const,
+          runId: 'run-3',
+          input: { definition: withAgent, resumeValues: {} },
+        },
+      ],
+    ])(
+      'reads the flow version of a %s job and passes it on',
+      async (_n, over) => {
+        claims.enqueue('tenant_a', { id: 'job-a', ...over });
+        await orchestrator.processNext();
+        expect(claims.versionReads).toEqual(['job-a']);
+        expect(runner.calls[0]).toMatchObject({
+          jobId: 'job-a',
+          graphId: 'graph-1',
+          graphVersion: 4,
+        });
+        expect(claims.completed).toEqual(['job-a']);
+      },
+    );
+
+    it('fails a job without a flow version, without starting the worker', async () => {
+      claims.version = null;
+      claims.enqueue('tenant_a', {
+        id: 'job-b',
+        input: { definition: withAgent, input: { input: 'hi' } },
+      });
+      await orchestrator.processNext();
+      expect(runner.calls).toEqual([]);
+      expect(claims.failed).toEqual([
+        { jobId: 'job-b', error: 'agent nodes need a published flow version' },
+      ]);
+      expect(publisher.published.map((p) => p.message)).toEqual([
+        { kind: 'error', message: 'agent nodes need a published flow version' },
+      ]);
+    });
+
+    it('fails the job, and does not leave it running, when reading the flow version fails', async () => {
+      jest
+        .spyOn(claims, 'graphVersionOf')
+        .mockRejectedValueOnce(new Error('connection reset'));
+      claims.enqueue('tenant_a', {
+        id: 'job-d',
+        input: { definition: withAgent, input: { input: 'hi' } },
+      });
+      await orchestrator.processNext();
+      expect(runner.calls).toEqual([]);
+      expect(claims.failed).toEqual([
+        { jobId: 'job-d', error: 'connection reset' },
+      ]);
+    });
+
+    it('stores the error of the worker unchanged', async () => {
+      claims.enqueue('tenant_a', {
+        id: 'job-c',
+        input: { definition: withAgent, input: { input: 'hi' } },
+      });
+      runner.script = [
+        { kind: 'error', message: 'Agent node "a" failed: x (AGENT_REJECTED)' },
+      ];
+      await orchestrator.processNext();
+      expect(claims.failed).toEqual([
+        { jobId: 'job-c', error: 'Agent node "a" failed: x (AGENT_REJECTED)' },
+      ]);
+    });
   });
 
   it('fails the job once when the worker emits an error message', async () => {

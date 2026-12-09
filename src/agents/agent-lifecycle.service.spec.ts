@@ -5,6 +5,7 @@ import {
 } from './agent-lifecycle.service';
 import type { TenantDbFactory } from '../db/tenantDb';
 import type { IamRegistrarClient } from '../iam/registrar-client';
+import { AgentSigner } from '../agent-runtime/agent-signer';
 import type { ClaimedJob } from '../jobs/job.types';
 import type { TenantRegistryService } from '../tenants/tenant-registry.service';
 
@@ -54,6 +55,7 @@ describe('AgentLifecycleService', () => {
       factory,
       {} as TenantRegistryService,
       client as unknown as IamRegistrarClient,
+      new AgentSigner(config.agentKeyMasterSecret),
       config,
     );
 
