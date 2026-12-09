@@ -16,6 +16,7 @@ import { TenantInboxTaskWriter } from './graph/tenant-inbox-task-writer';
 import { ExecutionOrchestratorService } from './orchestrator/execution-orchestrator.service';
 import { AgentLifecycleService } from './agents/agent-lifecycle.service';
 import { IamRegistrarClient } from './iam/registrar-client';
+import { AgentSigner } from './agent-runtime/agent-signer';
 import { HeartbeatService } from './health/heartbeat.service';
 import { HealthController } from './health/health.controller';
 
@@ -57,13 +58,31 @@ const tenantDbFactory = new TenantDbFactory(connectionString);
       inject: [ENGINE_CONFIG],
     },
     {
+      provide: AgentSigner,
+      useFactory: (config: EngineConfig) => AgentSigner.fromConfig(config),
+      inject: [ENGINE_CONFIG],
+    },
+    {
       provide: AgentLifecycleService,
       useFactory: (
         registry: TenantRegistryService,
         iam: IamRegistrarClient,
+        signer: AgentSigner,
         config: EngineConfig,
-      ) => new AgentLifecycleService(tenantDbFactory, registry, iam, config),
-      inject: [TenantRegistryService, IamRegistrarClient, ENGINE_CONFIG],
+      ) =>
+        new AgentLifecycleService(
+          tenantDbFactory,
+          registry,
+          iam,
+          signer,
+          config,
+        ),
+      inject: [
+        TenantRegistryService,
+        IamRegistrarClient,
+        AgentSigner,
+        ENGINE_CONFIG,
+      ],
     },
     ExecutionOrchestratorService,
     HeartbeatService,

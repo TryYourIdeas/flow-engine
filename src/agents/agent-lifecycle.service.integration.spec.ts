@@ -26,6 +26,7 @@ import {
   tenantConfig,
   type GraphVersionStatus,
 } from '../db/schema/tenant';
+import { AgentSigner } from '../agent-runtime/agent-signer';
 import type { LifecycleJobType } from '../jobs/job.types';
 
 const TOKEN = 'registrar-token-SECRET-do-not-log';
@@ -219,6 +220,7 @@ describe('AgentLifecycleService against a stub iam', () => {
       tenantDbFactory,
       registry,
       client,
+      new AgentSigner(config.agentKeyMasterSecret),
       config,
       options,
     );

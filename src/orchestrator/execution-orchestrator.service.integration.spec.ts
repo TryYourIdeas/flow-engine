@@ -3,6 +3,7 @@ import { Client } from 'pg';
 import { ExecutionOrchestratorService } from './execution-orchestrator.service';
 import { JobClaimService } from '../jobs/job-claim.service';
 import { WorkerRunnerService } from '../worker/worker-runner.service';
+import { AgentSigner } from '../agent-runtime/agent-signer';
 import { AgentLifecycleService } from '../agents/agent-lifecycle.service';
 import type { IamRegistrarClient } from '../iam/registrar-client';
 import { ProgressPublisherService } from '../progress/progress-publisher.service';
@@ -35,8 +36,8 @@ describe('ExecutionOrchestratorService', () => {
       tenantDbFactory,
       tenantRegistry,
       {} as IamRegistrarClient,
+      new AgentSigner(Buffer.alloc(32)),
       {
-        agentKeyMasterSecret: Buffer.alloc(32),
         tenantSecretKey: Buffer.alloc(32),
         lifecycleMaxAttempts: 6,
         lifecycleRetireMaxAttempts: 150,
