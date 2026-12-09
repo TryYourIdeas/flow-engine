@@ -343,4 +343,14 @@ describe('ContainerLauncher.removeLeftovers', () => {
     expect(left).toContain('engine-a-2-0123456789ab');
     expect(left).not.toContain('engine-a-0123456789ab');
   });
+
+  it('creates the run folder when the server has none yet', async () => {
+    const fresh = join(runDir, 'does', 'not', 'exist');
+    await new ContainerLauncher(
+      { ...cfg, runDir: fresh },
+      1234,
+      5678,
+    ).removeLeftovers();
+    expect(existsSync(fresh)).toBe(true);
+  });
 });

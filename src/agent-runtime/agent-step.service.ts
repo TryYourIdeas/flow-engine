@@ -195,9 +195,11 @@ export class AgentStepService {
     // the signal cannot hold the step past its limit.
     const guard = <T>(work: Promise<T>): Promise<T> =>
       new Promise<T>((resolve, reject) => {
-        if (combined.aborted) return reject(new Error('aborted'));
         const onAbort = () => reject(new Error('aborted'));
-        combined.addEventListener('abort', onAbort, { once: true });
+        // Handlers first, always: work is already running and its rejection
+        // must not go unhandled when the step was aborted before this call.
+        if (combined.aborted) onAbort();
+        else combined.addEventListener('abort', onAbort, { once: true });
         work.then(
           (value) => {
             combined.removeEventListener('abort', onAbort);

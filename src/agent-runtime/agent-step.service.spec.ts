@@ -447,6 +447,32 @@ describe('AgentStepService: every failure ends with the container stopped once a
     expect(h.stopped()).toBe(1);
   });
 
+  it('handles the rejection of a read that fails after the step was already aborted', async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      const controller = new AbortController();
+      controller.abort();
+      const h = harness();
+      // the read rejects later than the abort
+      (h.service as unknown as { store: unknown }).store = {
+        agent: () =>
+          new Promise((_, reject) =>
+            setTimeout(() => reject(new Error('db down')), 10),
+          ),
+        llmConfig: () => Promise.resolve(null),
+      };
+      await expect(run(h, controller.signal)).rejects.toMatchObject({
+        code: 'ABORTED',
+      });
+      await new Promise((r) => setTimeout(r, 50));
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
+  });
+
   it('still reports the step failure when removing the container fails', async () => {
     const h = harness({
       send: () => Promise.resolve({ state: 'rejected' }),

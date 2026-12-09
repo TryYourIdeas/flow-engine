@@ -77,6 +77,26 @@ describe('agentView', () => {
     ]);
   });
 
+  it("shows no tool_result of another node's transcript: it would answer a call the agent cannot see", () => {
+    const entries = [
+      user('start', 'run input'),
+      agent('a', 'intake', text('partial'), {
+        type: 'tool_use',
+        id: 't1',
+        name: 'x',
+        input: {},
+      }),
+      {
+        role: 'user',
+        node: 'a',
+        content: [{ type: 'tool_result', tool_use_id: 't1', content: 'cut' }],
+      } as ConversationEntry,
+    ];
+    const view = agentView(entries, 'b');
+    expect(JSON.stringify(view)).not.toContain('tool_result');
+    expect(JSON.stringify(view)).not.toContain('tool_use');
+  });
+
   it('drops another agent entry that has no text', () => {
     const entries = [
       user('start', 'run input'),

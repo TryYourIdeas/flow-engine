@@ -240,6 +240,8 @@ export class ContainerLauncher implements ContainerLauncherPort {
       );
     }
     // Exactly `<instance>-<12 hex>`: an engine named `prod-2` is not `prod`'s.
+    // A fresh server has no run folder yet: create it, private to the engine.
+    mkdirSync(this.cfg.runDir, { recursive: true, mode: 0o700 });
     const own = new RegExp(
       `^${this.cfg.instance.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}-[0-9a-f]{12}$`,
     );

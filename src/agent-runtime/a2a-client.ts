@@ -49,15 +49,18 @@ export async function waitReady(
   while (!o.signal.aborted) {
     try {
       const response = await fetch(`${baseUrl}/readyz`, {
+        // The container is untrusted: a redirect is neither readiness nor a
+        // request the engine makes for it.
+        redirect: 'error',
         signal: AbortSignal.any([
           o.signal,
           AbortSignal.timeout(READY_REQUEST_TIMEOUT_MS),
         ]),
       });
       if (response.status === 200) return;
-      const body = (await response.json().catch(() => null)) as {
-        code?: unknown;
-      } | null;
+      const body = (await readLimited(response, 4096)
+        .then((text) => JSON.parse(text) as unknown)
+        .catch(() => null)) as { code?: unknown } | null;
       if (body?.code === 'MODEL_AUTH_FAILED') {
         throw new A2aError(
           'the model endpoint refused the key',

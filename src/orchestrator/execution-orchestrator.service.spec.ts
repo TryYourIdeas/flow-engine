@@ -265,6 +265,21 @@ describe('ExecutionOrchestratorService', () => {
       ]);
     });
 
+    it('fails the job, and does not leave it running, when reading the flow version fails', async () => {
+      jest
+        .spyOn(claims, 'graphVersionOf')
+        .mockRejectedValueOnce(new Error('connection reset'));
+      claims.enqueue('tenant_a', {
+        id: 'job-d',
+        input: { definition: withAgent, input: { input: 'hi' } },
+      });
+      await orchestrator.processNext();
+      expect(runner.calls).toEqual([]);
+      expect(claims.failed).toEqual([
+        { jobId: 'job-d', error: 'connection reset' },
+      ]);
+    });
+
     it('stores the error of the worker unchanged', async () => {
       claims.enqueue('tenant_a', {
         id: 'job-c',

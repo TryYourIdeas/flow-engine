@@ -101,13 +101,16 @@ export class ExecutionOrchestratorService {
     try {
       workerInput = await this.buildWorkerInput(job);
     } catch (err) {
-      if (!(err instanceof NoFlowVersionError)) throw err;
-      // A run the engine cannot start is a failed run, not a poisoned loop.
+      // Runs are never retried or reclaimed: a run the engine cannot start
+      // is a failed run, whatever the reason, never one left `running`. A
+      // lifecycle job in this lane is a programming error and still rejects.
+      if (job.type !== 'run' && job.type !== 'resume') throw err;
+      const message = err instanceof Error ? err.message : String(err);
       await this.progressPublisherService.publish(job.id, {
         kind: 'error',
-        message: err.message,
+        message,
       });
-      await this.jobClaimService.fail(job.schemaName, job.id, err.message);
+      await this.jobClaimService.fail(job.schemaName, job.id, message);
       return;
     }
     let alreadyResolved = false;

@@ -36,6 +36,20 @@ if (!available) {
     expect(spawnSync('bash', [SCRIPT, IMAGE, 'no-port']).status).toBe(2);
   });
 
+  it('fails, and says so, when the database name does not resolve', () => {
+    const result = spawnSync(
+      'bash',
+      [SCRIPT, IMAGE, 'db.does-not-exist.invalid:5432'],
+      {
+        encoding: 'utf-8',
+        timeout: 120_000,
+      },
+    );
+    expect(result.status).not.toBe(0);
+    expect(result.stdout).toContain('FAIL database could not be tested');
+    expect(result.stdout).not.toContain('PASS database');
+  }, 150_000);
+
   it('fails, naming the server and the database, where nothing blocks a container, and leaves nothing behind', async () => {
     const database = createServer((c) => c.end()).listen(0, '0.0.0.0');
     await once(database, 'listening');

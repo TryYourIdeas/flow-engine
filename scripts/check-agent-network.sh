@@ -54,11 +54,13 @@ connect() { # connect <host> <port>
     const s=require('net').connect({host:'$1',port:$2,timeout:4000});
     s.on('connect',()=>{console.log('OPEN');process.exit(0)});
     s.on('timeout',()=>{console.log('CLOSED');process.exit(0)});
-    s.on('error',()=>{console.log('CLOSED');process.exit(0)});" 2>/dev/null
+    s.on('error',e=>{console.log(['ENOTFOUND','EAI_AGAIN','EINVAL'].includes(e.code)?'UNRESOLVED':'CLOSED');process.exit(0)});" 2>/dev/null
 }
 
 must_be_closed() { # must_be_closed <what> <host> <port>
-  if [ "$(connect "$2" "$3")" = "CLOSED" ]; then report PASS "$1 is not reachable from a container"
+  result="$(connect "$2" "$3")"
+  if [ "$result" = "CLOSED" ]; then report PASS "$1 is not reachable from a container"
+  elif [ "$result" = "UNRESOLVED" ]; then report FAIL "$1 could not be tested: $2 does not resolve"
   else report FAIL "$1 is reachable from a container"; fi
 }
 

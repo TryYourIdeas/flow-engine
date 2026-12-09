@@ -290,6 +290,22 @@ describe('waitReady', () => {
     expect(calls).toBe(1);
   });
 
+  it('does not follow a redirect: it is not readiness and not a request to follow', async () => {
+    let followed = 0;
+    handler = (q, res) => {
+      if (q.url === '/elsewhere') {
+        followed += 1;
+        return reply(res, { status: 'ready' }, 200);
+      }
+      res.writeHead(302, { location: '/elsewhere' });
+      res.end();
+    };
+    await expect(
+      waitReady(base, { ...opts(), timeoutMs: 300 }),
+    ).rejects.toMatchObject({ code: 'NOT_READY' });
+    expect(followed).toBe(0);
+  });
+
   it('gives up with NOT_READY after the timeout', async () => {
     handler = (_q, res) => reply(res, { code: 'STARTING' }, 503);
     await expect(

@@ -56,12 +56,16 @@ export function agentView(
         view.push({ role: 'user', name: entry.name, content, own: false });
       }
     } else {
-      view.push({
-        role: 'user',
-        ...(entry.name ? { name: entry.name } : {}),
-        content: entry.content,
-        own: false,
-      });
+      // Another node's tool results answer calls this agent never saw.
+      const content = entry.content.filter((b) => b.type === 'text');
+      if (content.length > 0) {
+        view.push({
+          role: 'user',
+          ...(entry.name ? { name: entry.name } : {}),
+          content,
+          own: false,
+        });
+      }
     }
   }
 
