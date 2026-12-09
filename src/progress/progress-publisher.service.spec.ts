@@ -101,5 +101,23 @@ describe('ProgressPublisherService', () => {
       expect(fields.every((f) => !('value' in f))).toBe(true);
       expect(message.fields[0]).toHaveProperty('value', 'v'.repeat(7000));
     });
+
+    it('publishes a minimal waiting_for_input when the prompt and labels alone are too large', async () => {
+      const big = field('a', 'v');
+      const message = {
+        ...waiting([{ ...big, label: 'L'.repeat(4000) }, field('b', 'w')]),
+        prompt: 'P'.repeat(6000),
+        assigneeUserId: 'u1',
+      } as const;
+      const { payload, parsed } = await published(message);
+      expect(Buffer.byteLength(payload)).toBeLessThan(7800);
+      expect(parsed).toMatchObject({
+        kind: 'waiting_for_input',
+        nodeId: 'f',
+        assigneeMode: 'launcher',
+        assigneeUserId: 'u1',
+        fields: [],
+      });
+    });
   });
 });

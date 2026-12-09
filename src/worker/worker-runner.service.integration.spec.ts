@@ -309,6 +309,17 @@ describe('WorkerRunnerService', () => {
       expect(messages[messages.length - 1].kind).toBe('error');
     }, 20000);
 
+    it('refuses a run that starts after shutdown, without starting any step', async () => {
+      const steps = fake(() => Promise.resolve(reply('a')));
+      const service = new WorkerRunnerService(steps);
+      await service.shutdown();
+      const messages = await collect(service, data(twoAgents));
+      expect(messages).toEqual([
+        { kind: 'error', message: 'the engine is shutting down' },
+      ]);
+      expect(steps.run.mock.calls).toHaveLength(0);
+    }, 20000);
+
     it('says agent nodes are not enabled when there is no step service', async () => {
       const messages = await collect(
         new WorkerRunnerService(),

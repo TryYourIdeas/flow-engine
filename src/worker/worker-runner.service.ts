@@ -18,16 +18,24 @@ export class WorkerRunnerService {
     inFlight: Set<Promise<void>>;
   }>();
 
+  private closing = false;
+
   constructor(private readonly agentSteps?: AgentStepService) {}
 
   /** Stops every running agent step and waits until their containers are gone. */
   async shutdown(): Promise<void> {
+    // A run still reading its flow version has no entry yet: it must not start.
+    this.closing = true;
     const runs = [...this.active];
     for (const run of runs) run.abort.abort();
     await Promise.allSettled(runs.flatMap((run) => [...run.inFlight]));
   }
 
   async *run(data: WorkerData): AsyncGenerator<WorkerMessage> {
+    if (this.closing) {
+      yield { kind: 'error', message: 'the engine is shutting down' };
+      return;
+    }
     const isTs = __filename.endsWith('.ts');
     const workerPath = path.join(
       __dirname,
