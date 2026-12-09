@@ -16,6 +16,15 @@ import type {
   FormField,
 } from './graph-definition.types';
 import type { LlmProviderPort } from './llm-provider.port';
+import type { AgentStepPort, ConversationEntry } from './agent-step.port';
+import {
+  formEntry,
+  runInputEntry,
+  splitForNotify,
+} from '../agent-runtime/conversation';
+
+// A notification carries about 8,000 bytes; a token message stays well inside.
+const NOTIFY_CHUNK_BYTES = 6000;
 
 export interface FormInterruptPayload {
   nodeId: string;
@@ -60,7 +69,7 @@ interface DynamicGraph {
   ): Promise<unknown>;
 }
 
-function buildStateAnnotation(fields: StateField[]) {
+function buildStateAnnotation(fields: StateField[], hasAgents: boolean) {
   const spec: Record<string, unknown> = {
     input: Annotation<string>(),
     output: Annotation<string>({
@@ -71,6 +80,15 @@ function buildStateAnnotation(fields: StateField[]) {
   for (const field of fields) {
     spec[field.key] = Annotation<unknown>();
   }
+  if (hasAgents) {
+    // The conversation: written by the run input, form nodes and Agent nodes,
+    // appended to rather than replaced. A declared field of this name gives way.
+    spec.messages = Annotation<ConversationEntry[]>({
+      reducer: (existing: ConversationEntry[], update: ConversationEntry[]) =>
+        existing.concat(update),
+      default: () => [],
+    });
+  }
   return Annotation.Root(spec as never);
 }
 
@@ -78,7 +96,20 @@ function buildNodeHandler(
   node: GraphNode,
   llmProvider: LlmProviderPort,
   events: InterpreterEvent[],
+  agentStep: AgentStepPort | undefined,
+  hasAgents: boolean,
 ): NodeHandler {
+  if (node.type === 'agent') {
+    return async (state: Record<string, unknown>) => {
+      if (!agentStep) throw new Error('agent nodes are not enabled');
+      const { reply, messages } = await agentStep.run(node.id, state);
+      for (const chunk of splitForNotify(node.id, reply, NOTIFY_CHUNK_BYTES)) {
+        events.push(chunk);
+      }
+      return { output: reply, messages };
+    };
+  }
+
   if (node.type === 'llm') {
     return async (state: Record<string, unknown>) => {
       let output = '';
@@ -114,7 +145,10 @@ function buildNodeHandler(
         assigneeMode: node.data.assigneeMode,
         assigneeUserId: node.data.assigneeUserId,
       });
-      return resumeValues;
+      // Only a flow with Agent nodes has the conversation channel.
+      return hasAgents
+        ? { ...resumeValues, messages: [formEntry(resumeValues)] }
+        : resumeValues;
     };
   }
 
@@ -125,6 +159,7 @@ export class GraphInterpreter {
   constructor(
     private readonly llmProvider: LlmProviderPort,
     private readonly checkpointer: BaseCheckpointSaver,
+    private readonly agentStep?: AgentStepPort,
   ) {}
 
   async *run(
@@ -137,7 +172,11 @@ export class GraphInterpreter {
     }
 
     const events: InterpreterEvent[] = [];
-    const stateAnnotation = buildStateAnnotation(definition.stateSchema.fields);
+    const hasAgents = definition.nodes.some((n) => n.type === 'agent');
+    const stateAnnotation = buildStateAnnotation(
+      definition.stateSchema.fields,
+      hasAgents,
+    );
     let graph = new StateGraph(
       stateAnnotation,
     ) as unknown as DynamicGraphBuilder;
@@ -145,7 +184,13 @@ export class GraphInterpreter {
     for (const node of definition.nodes) {
       graph = graph.addNode(
         node.id,
-        buildNodeHandler(node, this.llmProvider, events),
+        buildNodeHandler(
+          node,
+          this.llmProvider,
+          events,
+          this.agentStep,
+          hasAgents,
+        ),
       );
     }
 
@@ -162,9 +207,13 @@ export class GraphInterpreter {
 
     const compiled = graph.compile({ checkpointer: this.checkpointer });
     const config = { configurable: { thread_id: runId } };
+    const runInput = input.kind === 'start' ? runInputEntry(input.input) : null;
     const invokeInput =
       input.kind === 'start'
-        ? { input: input.input }
+        ? {
+            input: input.input,
+            ...(hasAgents && runInput ? { messages: [runInput] } : {}),
+          }
         : new Command({ resume: input.resumeValues });
 
     const result = await compiled.invoke(invokeInput, config);

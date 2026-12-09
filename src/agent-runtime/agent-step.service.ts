@@ -411,6 +411,12 @@ export class AgentStepService {
             outcome.code ?? 'FAILED',
             'send',
           );
+        default:
+          throw new AgentStepError(
+            'the agent answered unexpectedly',
+            'INTERNAL',
+            'send',
+          );
       }
     } catch (error) {
       const failure = this.classify(error, call, signal, timeout);
