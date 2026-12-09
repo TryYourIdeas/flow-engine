@@ -429,7 +429,7 @@ inconclusive because the model did not think; the cut-off case covered it. (2026
 
 ## Agent execution: several runs at once per engine
 
-**Description:** The runs loop handles one run at a time. (2026-12-08, [design](superpowers/specs/2026-12-08-agent-node-execution-design.md))
+**Description:** Let one engine run several runs at the same time; the runs loop handles one today. (2026-12-08, [design](superpowers/specs/2026-12-08-agent-node-execution-design.md))
 
 **Value:** A long agent step does not hold up other runs.
 
@@ -437,7 +437,7 @@ inconclusive because the model did not think; the cut-off case covered it. (2026
 
 ## Agent execution: egress proxy
 
-**Description:** Agent containers reach the internet directly; only firewall rules limit them. (2026-12-08, [design](superpowers/specs/2026-12-08-agent-node-execution-design.md))
+**Description:** Route agent containers' outbound traffic through a proxy that allows only listed destinations; today only firewall rules limit them. (2026-12-08, [design](superpowers/specs/2026-12-08-agent-node-execution-design.md))
 
 **Value:** Destinations are allowlisted and logged.
 
@@ -453,7 +453,7 @@ inconclusive because the model did not think; the cut-off case covered it. (2026
 
 ## Agent execution: thinking, effort and output size settings
 
-**Description:** The node and model configuration settings of `ADR-agent-model-configuration` item 6. (2026-12-08, [design](superpowers/specs/2026-12-08-agent-node-execution-design.md))
+**Description:** Let the Agent node set thinking mode, token budget and effort, and a model configuration set a maximum output size (`ADR-agent-model-configuration` item 6). (2026-12-08, [design](superpowers/specs/2026-12-08-agent-node-execution-design.md))
 
 **Value:** The designer can tune an agent.
 
@@ -469,8 +469,32 @@ inconclusive because the model did not think; the cut-off case covered it. (2026
 
 ## Agent execution: health check with several engines
 
-**Description:** `home` checks one engine address. (2026-12-08, [design](superpowers/specs/2026-12-08-agent-node-execution-design.md))
+**Description:** Make `home`'s health check cover every engine; it checks one address today. (2026-12-08, [design](superpowers/specs/2026-12-08-agent-node-execution-design.md))
 
 **Value:** The status shown covers every engine.
 
 **Consequence of not having it:** A dead engine can go unnoticed.
+
+## Agent execution: prompt hashes and variable check at publish
+
+**Description:** Record a hash of each published prompt and of each filled-in prompt, fail a run whose prompt no longer matches, and have publishing check that every prompt variable is a state field (container design §8). (2026-12-09, [design](superpowers/specs/2026-12-08-agent-node-execution-design.md))
+
+**Value:** A run can be traced to the exact text the model got, and a missing variable is found at publish.
+
+**Consequence of not having it:** Only the prompt id and version are recorded, and a missing variable fails the run.
+
+## Agent execution: harness image pinned per node
+
+**Description:** Let a flow version record which agent image its nodes run (`agent-design.md` §13). (2026-12-09, [design](superpowers/specs/2026-12-08-agent-node-execution-design.md))
+
+**Value:** A new image does not change how published flows behave.
+
+**Consequence of not having it:** Changing `AGENT_IMAGE` changes every published flow at once.
+
+## Agent execution: model endpoints on private addresses
+
+**Description:** Allow a chosen private model endpoint, such as an internal gateway, through the agent network rules. (2026-12-09, [design](superpowers/specs/2026-12-08-agent-node-execution-design.md))
+
+**Value:** Tenants can use their own or a local model.
+
+**Consequence of not having it:** Only publicly routable endpoints work.

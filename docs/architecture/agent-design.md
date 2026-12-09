@@ -414,6 +414,11 @@ LLM provider API keys are **not decided**: they should also arrive as mounted se
 
 ### 11.2 Launch script **(decision: bash script wrapping the `docker` CLI)**
 
+> **Superseded (2026-12-08).** The engine calls the Docker Engine API from TypeScript; there is no script. See
+> `web/docs/architecture/next/adrs/ADR-agent-container-launcher.md` and the
+> [execution design](../superpowers/specs/2026-12-08-agent-node-execution-design.md) §5.3. The rest of this section,
+> and the diagram and table that name the script, are kept as history.
+
 `scripts/agent-container.sh start|stop|logs` — interface proposal:
 
 - Inputs: container name (`agent-<runId>-<nodeId>`), image, env file path, key file path, network, limits.
@@ -464,7 +469,8 @@ LLM provider API keys are **not decided**: they should also arrive as mounted se
 - **Durability:** the write buffer is in memory for the node attempt **(guess)**; making it durable is only
   needed if node re-runs after a crash must not repeat expensive work.
 - **Versioning:** the engine and harness each declare the A2A version; the harness image tag is part of the
-  node definition so graphs can pin a harness version.
+  node definition so graphs can pin a harness version. *(Not in the first slice (2026-12-09): the engine starts one
+  image, `AGENT_IMAGE`, for every node; per-node pinning is in the backlog.)*
 
 ## 14. Test plan
 
