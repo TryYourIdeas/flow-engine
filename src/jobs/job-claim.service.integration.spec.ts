@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { JobClaimService } from './job-claim.service';
 import {
   testTenantDbFactory,
@@ -178,5 +178,38 @@ describe('JobClaimService', () => {
         expect(await service.claimNext(schemaName, 'lifecycle')).toBeNull();
       },
     );
+  });
+
+  describe('graphVersionOf', () => {
+    it('returns the flow version of the job, or null when it has none', async () => {
+      const versioned = await seedFlowJob(tenantDbFactory, schemaName, {
+        graphVersion: 4,
+      });
+      const plain = await seedFlowJob(tenantDbFactory, schemaName);
+      expect(await service.graphVersionOf(schemaName, versioned.id)).toBe(4);
+      expect(await service.graphVersionOf(schemaName, plain.id)).toBeNull();
+    });
+
+    it('returns null for an unknown job', async () => {
+      expect(
+        await service.graphVersionOf(
+          schemaName,
+          '99999999-9999-4999-8999-999999999999',
+        ),
+      ).toBeNull();
+    });
+
+    it('returns null, not an error, in a tenant schema without the column', async () => {
+      const job = await seedFlowJob(tenantDbFactory, schemaName);
+      const db = tenantDbFactory.getTenantDb(schemaName);
+      await db.execute(sql`ALTER TABLE flow_jobs DROP COLUMN graph_version`);
+      try {
+        expect(await service.graphVersionOf(schemaName, job.id)).toBeNull();
+      } finally {
+        await db.execute(
+          sql`ALTER TABLE flow_jobs ADD COLUMN graph_version integer`,
+        );
+      }
+    });
   });
 });

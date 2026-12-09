@@ -1,21 +1,37 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const FILE_NAME = '0015_flow_versions_agents.sql';
-
-/** home's own tenant migration, present only when home is checked out next to this repo. */
-export const HOME_MIGRATION = join(
+const HOME_DIR = join(
   __dirname,
   '../../../../home/server/db/migrations/tenant',
-  FILE_NAME,
 );
+const COPY_DIR = join(__dirname, 'sql');
 
-/** Byte-for-byte copy of HOME_MIGRATION, for environments without that checkout. */
-export const CHECKED_IN_MIGRATION = join(__dirname, 'sql', FILE_NAME);
+/** home's tenant migrations that the engine's tests apply, in order. */
+export const TEST_MIGRATIONS = [
+  '0007_add_llm_configs.sql',
+  '0015_flow_versions_agents.sql',
+  '0016_agent_runtime.sql',
+] as const;
+
+/** home's own file, present only when home is checked out next to this repo. */
+export function homeMigrationPath(file: string): string {
+  return join(HOME_DIR, file);
+}
+
+/** Byte-for-byte copy of home's file, for environments without that checkout. */
+export function checkedInMigrationPath(file: string): string {
+  return join(COPY_DIR, file);
+}
+
+export function readMigration(file: string): string {
+  const home = homeMigrationPath(file);
+  return readFileSync(
+    existsSync(home) ? home : checkedInMigrationPath(file),
+    'utf8',
+  );
+}
 
 export function readFlowVersionsMigration(): string {
-  const path = existsSync(HOME_MIGRATION)
-    ? HOME_MIGRATION
-    : CHECKED_IN_MIGRATION;
-  return readFileSync(path, 'utf8');
+  return readMigration('0015_flow_versions_agents.sql');
 }

@@ -119,6 +119,13 @@ export const agents = pgTable('agents', {
   profileId: uuid('profile_id'),
   profileName: text('profile_name').notNull(),
   appIds: text('app_ids').array().notNull().default([]),
+  // What the agent runs with, recorded by home at publish (migration 0016). Null for agents published before.
+  promptId: uuid('prompt_id'),
+  promptVersion: integer('prompt_version'),
+  llmConfigId: uuid('llm_config_id'),
+  // Null means the provider's default endpoint.
+  llmBaseUrl: text('llm_base_url'),
+  llmModel: text('llm_model'),
   status: text('status', { enum: FLOW_AGENT_STATUSES }).notNull(),
   agentId: text('agent_id'),
   subject: text('subject'),
@@ -131,6 +138,24 @@ export const agents = pgTable('agents', {
     .defaultNow(),
   registeredAt: timestamp('registered_at', { withTimezone: true }),
   retiredAt: timestamp('retired_at', { withTimezone: true }),
+});
+
+// home's model configurations (read only here): the key is encrypted in home's tenant secret format.
+export const llmConfigs = pgTable('llm_configs', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  name: text('name').notNull().unique(),
+  provider: text('provider', { enum: ['anthropic'] })
+    .notNull()
+    .default('anthropic'),
+  baseUrl: text('base_url'),
+  model: text('model').notNull(),
+  encryptedApiKey: text('encrypted_api_key').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true })
+    .notNull()
+    .defaultNow(),
 });
 
 export const tenantConfig = pgTable('tenant_config', {
