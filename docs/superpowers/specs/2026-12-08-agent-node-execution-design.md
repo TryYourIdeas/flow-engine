@@ -157,7 +157,7 @@ later change only that.
 Steps:
 
 1. Read the `agents` row for (graph, version, node): it must be `registered`. Read its `llm_configs` row: its base URL
-   must still equal `llm_base_url`, else the step fails ("republish the flow"). Decrypt the key.
+   must still equal `llm_base_url`, else the step fails ("republish the flow"). If the row is gone, the step fails with `LLM_CONFIG_MISSING` and the flow must be published again with another configuration (`home` refuses to delete a configuration that live agents use, so this is a leftover case). Decrypt the key.
 2. The signing module makes the assertion. Header: `alg EdDSA`, `typ client-authentication+jwt`, `kid` from the row.
    Claims: `iss` and `sub` both the row's `subject`, `aud` = `IAM_ISSUER`, `iat`, `exp` = `iat` + **45 s** (`iam`
    refuses more than 60 s by its own clock), random `jti`.
@@ -285,6 +285,8 @@ Documented in the user guide; the code cannot enforce them.
 `home`'s engine health check assumes one engine address. With more than one engine it needs a change first.
 
 ## 7. Known limits
+
+- A model configuration deleted by other means, or whose base URL was changed, fails every run of the flows that use it until they are published again.
 
 - One run at a time per engine: a step can hold the others for up to 5 minutes.
 - A run whose engine dies stays `running` (existing known issue). Its containers are removed when the engine restarts.
