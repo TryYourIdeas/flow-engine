@@ -30,6 +30,7 @@ fi
 cp project-config.json .output/
 
 # using -f to add node_modules
+git add package.json
 git add .output -f
 git add RELEASE_NOTES.txt
 git commit -m "config: preparing release"
@@ -43,6 +44,6 @@ VERSION_TAG=$(node -p -e "require('./package.json').version")
 git tag -a production/current -m "Release version $VERSION_TAG"
 
 #push
-git push github
 git push production production/current
+git push github
 
