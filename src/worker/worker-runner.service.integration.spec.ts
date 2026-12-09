@@ -282,6 +282,33 @@ describe('WorkerRunnerService', () => {
       expect(cleaned).toBe(true);
     }, 20000);
 
+    it('shutdown aborts running steps and waits until they have cleaned up', async () => {
+      let aborted = false;
+      let cleaned = false;
+      let started!: () => void;
+      const stepStarted = new Promise<void>((r) => (started = r));
+      const steps = fake((_ctx, _node, _state, signal) => {
+        started();
+        return new Promise((_resolve, reject) => {
+          signal.addEventListener('abort', () => {
+            aborted = true;
+            setTimeout(() => {
+              cleaned = true;
+              reject(new AgentStepError('stopped', 'ABORTED'));
+            }, 50);
+          });
+        });
+      });
+      const service = new WorkerRunnerService(steps);
+      const running = collect(service, data(twoAgents));
+      await stepStarted;
+      await service.shutdown();
+      expect(aborted).toBe(true);
+      expect(cleaned).toBe(true);
+      const messages = await running;
+      expect(messages[messages.length - 1].kind).toBe('error');
+    }, 20000);
+
     it('says agent nodes are not enabled when there is no step service', async () => {
       const messages = await collect(
         new WorkerRunnerService(),

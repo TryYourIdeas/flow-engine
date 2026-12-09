@@ -147,6 +147,7 @@ export class AppModule implements OnModuleInit, OnModuleDestroy {
     private readonly orchestrator: ExecutionOrchestratorService,
     @Inject(ENGINE_CONFIG) private readonly config: EngineConfig,
     @Inject(ContainerLauncher) private readonly launcher: ContainerLauncherPort,
+    private readonly workerRunner: WorkerRunnerService,
   ) {}
 
   // Two independent loops: a lifecycle job waiting on a slow iam must not
@@ -162,6 +163,9 @@ export class AppModule implements OnModuleInit, OnModuleDestroy {
 
   async onModuleDestroy() {
     this.stopping = true;
+    // Running steps stop and remove their containers before the lock is
+    // released and the database closed.
+    await this.workerRunner.shutdown();
     this.instanceLock?.release();
     await pool.end();
     await tenantDbFactory.closeAll();

@@ -13,7 +13,19 @@ import { AgentStepError } from '../agent-runtime/agent-step.service';
 @Injectable()
 export class WorkerRunnerService {
   /** Absent when the engine is built without Agent node support: such a step answers "not enabled". */
+  private readonly active = new Set<{
+    abort: AbortController;
+    inFlight: Set<Promise<void>>;
+  }>();
+
   constructor(private readonly agentSteps?: AgentStepService) {}
+
+  /** Stops every running agent step and waits until their containers are gone. */
+  async shutdown(): Promise<void> {
+    const runs = [...this.active];
+    for (const run of runs) run.abort.abort();
+    await Promise.allSettled(runs.flatMap((run) => [...run.inFlight]));
+  }
 
   async *run(data: WorkerData): AsyncGenerator<WorkerMessage> {
     const isTs = __filename.endsWith('.ts');
@@ -29,6 +41,8 @@ export class WorkerRunnerService {
 
     const abort = new AbortController();
     const inFlight = new Set<Promise<void>>();
+    const entry = { abort, inFlight };
+    this.active.add(entry);
     const answerStep = (request: AgentStepRequest): Promise<void> => {
       const reply = (answer: AgentStepAnswer) => {
         try {
@@ -147,6 +161,7 @@ export class WorkerRunnerService {
       // remove their containers before the run is reported as finished.
       abort.abort();
       await Promise.allSettled([...inFlight]);
+      this.active.delete(entry);
       await worker.terminate();
     }
   }

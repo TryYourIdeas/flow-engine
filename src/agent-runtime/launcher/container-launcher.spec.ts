@@ -315,7 +315,8 @@ describe('ContainerLauncher.stop', () => {
 describe('ContainerLauncher.removeLeftovers', () => {
   it("removes labelled containers and networks and only this engine's folders", async () => {
     existing = { containers: ['c-old'], networks: ['n-old'] };
-    mkdirSync(join(runDir, 'engine-a-old1'));
+    mkdirSync(join(runDir, 'engine-a-0123456789ab'));
+    mkdirSync(join(runDir, 'engine-a-2-0123456789ab'));
     mkdirSync(join(runDir, 'engine-b-keep'));
     mkdirSync(join(runDir, 'unrelated'));
     await launcher().removeLeftovers();
@@ -338,6 +339,8 @@ describe('ContainerLauncher.removeLeftovers', () => {
     const left = readdirSync(runDir);
     expect(left).toContain('engine-b-keep');
     expect(left).toContain('unrelated');
-    expect(left).not.toContain('engine-a-old1');
+    // another engine whose name starts with this one's is not ours
+    expect(left).toContain('engine-a-2-0123456789ab');
+    expect(left).not.toContain('engine-a-0123456789ab');
   });
 });

@@ -1,5 +1,6 @@
 import { Logger } from '@nestjs/common';
 import { AppModule } from './app.module';
+import type { WorkerRunnerService } from './worker/worker-runner.service';
 import type { EngineConfig } from './config/config';
 import type { ExecutionOrchestratorService } from './orchestrator/execution-orchestrator.service';
 
@@ -26,6 +27,9 @@ describe('AppModule poll loops', () => {
         stop: jest.fn(),
         removeLeftovers: jest.fn(),
       },
+      {
+        shutdown: jest.fn().mockResolvedValue(undefined),
+      } as unknown as WorkerRunnerService,
     );
     return { orchestrator, module };
   }

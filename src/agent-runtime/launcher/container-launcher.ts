@@ -239,10 +239,13 @@ export class ContainerLauncher implements ContainerLauncherPort {
         [404],
       );
     }
-    const prefix = `${this.cfg.instance}-`;
+    // Exactly `<instance>-<12 hex>`: an engine named `prod-2` is not `prod`'s.
+    const own = new RegExp(
+      `^${this.cfg.instance.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}-[0-9a-f]{12}$`,
+    );
     let removed = 0;
     for (const entry of readdirSync(this.cfg.runDir)) {
-      if (!entry.startsWith(prefix)) continue;
+      if (!own.test(entry)) continue;
       rmSync(join(this.cfg.runDir, entry), { recursive: true, force: true });
       removed += 1;
     }
