@@ -23,8 +23,8 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "preversion": "npm test",
-    "version": "npm run build && ./deploy-direct-prod-notes.sh",
-    "postversion": ""
+    "version": "npm run build",
+    "postversion": "./deploy-direct-prod-notes.sh"
   },
   "dependencies": {
     "@langchain/core": "^1.2.9",
