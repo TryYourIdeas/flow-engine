@@ -1,0 +1,11 @@
+.env*
+**/.env*
+node_modules
+.output
+dist
+.git
+.worktrees
+.tmp
+.logs
+.superpowers
+agent-container
